@@ -101,7 +101,7 @@ jobs:
           # The app must not contain a home folder or anything personal from
           # a developer's Mac (it is built here, in /Users/runner).
           if strings -a build/TrackpadTool.app/Contents/MacOS/TrackpadTool \
-               | grep -i -E "sherrybakkebaard|/Users/[a-z0-9._-]+/" | grep -v "/Users/runner/"; then
+               | grep -i -E "/Users/[a-z0-9._-]+/" | grep -v "/Users/runner/"; then
             echo "::error::The app contains a personal path"
             exit 1
           fi
