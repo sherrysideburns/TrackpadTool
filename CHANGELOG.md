@@ -3,6 +3,17 @@
 All notable changes to TrackpadTool, newest first.
 From 0.1.0, the first public release, versions follow [semantic versioning](https://semver.org): 0.1.1 is a fix, 0.2.0 adds features.
 
+## 0.2.0 — 2026-11-30
+
+- **Actions page:** a new page in Settings lists every action with what it does and where you use it (also per app and with Stage Manager on). Attach an action to a gesture from there, take it off again, and change its options.
+- **Volume slider:** a new Media action for an up or down swipe (three or four fingers, or from the top or bottom edge). Swipe, keep your fingers down and the volume follows them until you lift them, with its own volume bubble. Choose how fast it slides.
+- **Force press in the corners** (Advanced mode): each corner of the trackpad can have its own force press action. A corner left on "Same as Force press" does what Force press does.
+- **Minimize the window under the pointer:** a new option for Minimize window, so it minimizes the window you point at instead of the front one. Off at first.
+- **Bring back all minimized windows:** a new Windows action that brings every minimized window back from the Dock at once.
+- **Calibrate force press** now opens in its own window, also straight from the menu bar dropdown.
+- **Action menus** are grouped by what they do: Windows, Snapping, Apps & switching, Tabs, Editing, Media, Screenshots, Mission Control & Spaces, Stage Manager and Other.
+- **Fix:** a force press in a corner no longer runs the corner click's action as well when you let go.
+
 ## 0.1.0 — 2026-11-27
 First public release.
 

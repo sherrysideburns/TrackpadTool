@@ -9,6 +9,8 @@ final class GestureEngine {
     private let recognizer = GestureRecognizer()
     private let clickTap = ClickTap()
     private var switcherSession = false
+    /// A volume slider is following the fingers.
+    private var sliderSession = false
 
     private var store: SettingsStore { SettingsStore.shared }
 
@@ -30,8 +32,14 @@ final class GestureEngine {
         clickTap.actionForClick = { touches in
             GestureEngine.clickAction(touches, state.read())
         }
-        clickTap.actionForForcePress = {
-            GestureEngine.action(for: .forcePress, state.read())
+        clickTap.actionForForcePress = { point in
+            // A corner with its own force press action wins; otherwise Force press.
+            let snap = state.read()
+            if let p = point, let corner = GestureEngine.corner(p, snap.settings),
+               let c = GestureEngine.action(for: corner.forceGesture, snap) {
+                return c
+            }
+            return GestureEngine.action(for: .forcePress, snap)
         }
         clickTap.forceThreshold = { clickPressure in
             let s = state.read().settings
@@ -74,7 +82,7 @@ final class GestureEngine {
         var swipes3 = false, swipes4 = false
         if store.settings.enabled {
             for g in Gesture.allCases where store.isUsed(g) {
-                if g == .forcePress {
+                if g.group == .forcePress {
                     // Force press is read from the trackpad's pressure data.
                     needsForce = true
                     needsTouch = true
@@ -91,6 +99,12 @@ final class GestureEngine {
         let enabled = store.settings.enabled
         recognizer.detectTipTap = enabled && (store.isUsed(.tipTapLeft) || store.isUsed(.tipTapRight))
         recognizer.detectEdges = enabled && [Gesture.edgeLeft, .edgeRight, .edgeTop, .edgeBottom].contains { store.isUsed($0) }
+        let slides = Gesture.allCases.filter { g in
+            g.isVerticalSlide && store.allConfigs(for: g).contains { $0.kind == .volumeSlider }
+        }
+        recognizer.reportSlides = enabled && !slides.isEmpty
+        // Two fingers sliding from an edge would scroll the page as well.
+        let edgeSlider = enabled && slides.contains { $0.group == .edgeSwipes }
 
         if needsTouch {
             MultitouchReader.shared.start()
@@ -99,7 +113,7 @@ final class GestureEngine {
             MultitouchReader.shared.stop()
         }
         clickTap.configure(clicks: needsClicks, forcePress: needsForce,
-                           blockScroll: (three: swipes3, four: swipes4))
+                           blockScroll: (three: swipes3, four: swipes4), edgeSlider: edgeSlider)
     }
 
     func restartAfterWake() {
@@ -115,12 +129,20 @@ final class GestureEngine {
         reconfigure()
     }
 
-    /// A switcher left open when the trackpad reader stops mid-swipe.
+    /// A switcher or slider left open when the trackpad reader stops mid-swipe.
     private func endSwitcherSession() {
         if switcherSession {
             switcherSession = false
             WindowSwitcher.shared.commit()
         }
+        endSlider()
+    }
+
+    private func endSlider() {
+        guard sliderSession else { return }
+        sliderSession = false
+        clickTap.setSliding(false)
+        VolumeSlider.shared.end()
     }
 
     var isListening: Bool { MultitouchReader.shared.isRunning }
@@ -143,7 +165,12 @@ final class GestureEngine {
             GlassHUD.shared.show(symbol: "lock", text: "Allow Accessibility for TrackpadTool in System Settings")
             return
         }
-        if config.kind.isSwitcher, let g = gesture, g.isMultiFingerSwipe {
+        if config.kind == .volumeSlider, let g = gesture, g.isVerticalSlide {
+            endSlider()
+            sliderSession = true
+            if g.group == .edgeSwipes { clickTap.setSliding(true) }
+            VolumeSlider.shared.begin()
+        } else if config.kind.isSwitcher, let g = gesture, g.isMultiFingerSwipe {
             switcherSession = true
             WindowSwitcher.shared.begin(direction: g.direction,
                                         mode: config.kind == .stageSwitcher ? .apps : .windows)
@@ -158,11 +185,14 @@ final class GestureEngine {
             if let c = config(for: gesture) { perform(c, gesture: gesture) }
         case .step(let direction):
             if switcherSession { WindowSwitcher.shared.step(direction) }
+        case .slide(let dy):
+            if sliderSession { VolumeSlider.shared.move(dy) }
         case .ended:
             if switcherSession {
                 switcherSession = false
                 WindowSwitcher.shared.commit()
             }
+            endSlider()
         }
     }
 
@@ -188,7 +218,7 @@ final class GestureEngine {
         case 3: gesture = .threeClick
         case 4: gesture = .fourClick
         case 1 where touches.count == 1 && isPhysicalPress(touches[0]):
-            gesture = corner(landedTogether[0].point, snap.settings)
+            gesture = corner(landedTogether[0].point, snap.settings)?.gesture
         default: gesture = nil
         }
         guard let g = gesture else { return nil }
@@ -205,13 +235,13 @@ final class GestureEngine {
 
     /// Which corner a one-finger click landed in, using each corner's size
     /// (Settings › Gestures › Corner clicks). y: 0 = bottom edge, 1 = top edge.
-    private static func corner(_ p: TouchPoint, _ s: Settings) -> Gesture? {
+    fileprivate static func corner(_ p: TouchPoint, _ s: Settings) -> Corner? {
         for c in Corner.allCases {
             let size = s.cornerSize(c)
             guard size != .off else { continue }
             let inX = c.isLeft ? p.x < size.width : p.x > 1 - size.width
             let inY = c.isTop ? p.y > 1 - size.height : p.y < size.height
-            if inX && inY { return c.gesture }
+            if inX && inY { return c }
         }
         return nil
     }
@@ -255,7 +285,8 @@ final class ClickTap {
     private let stateLock = NSRecursiveLock()
 
     var actionForClick: (([MultitouchReader.LiveTouch]) -> ActionConfig?)?
-    var actionForForcePress: (() -> ActionConfig?)?
+    /// The force press action for a press at this spot (nil = spot unknown).
+    var actionForForcePress: ((TouchPoint?) -> ActionConfig?)?
     var run: ((ActionConfig) -> Void)?
 
     private var tap: CFMachPort?
@@ -266,6 +297,9 @@ final class ClickTap {
     /// the page doesn't scroll before the swipe's action runs.
     private var blockScroll3 = false
     private var blockScroll4 = false
+    /// An edge swipe drives a slider: its two-finger scrolling is held back while it slides.
+    private var watchSlider = false
+    private var sliding = false
     /// Scrolling is being held back until every finger has lifted.
     private var scrollBlocked = false
     /// Momentum after a held-back swipe is dropped until this time.
@@ -295,6 +329,8 @@ final class ClickTap {
     private var forcePeak: Float = 0
     private var sizeBaseline: Float = 0
     private var sizePeak: Float = 0
+    /// Where the finger pressed, for force presses in a corner.
+    private var forcePoint: TouchPoint?
     // Main thread only:
     private var reportedNoPressure = false
 
@@ -305,17 +341,28 @@ final class ClickTap {
     private static let quickLookType: UInt32 = 33   // NSEvent.EventType.quickLook
     private static let pressureType: UInt32 = 34    // NSEvent.EventType.pressure
 
-    func configure(clicks: Bool, forcePress: Bool, blockScroll: (three: Bool, four: Bool)) {
-        let wanted = clicks || forcePress || blockScroll.three || blockScroll.four
+    func configure(clicks: Bool, forcePress: Bool, blockScroll: (three: Bool, four: Bool), edgeSlider: Bool) {
+        let wanted = clicks || forcePress || blockScroll.three || blockScroll.four || edgeSlider
         stateLock.lock(); defer { stateLock.unlock() }
         if clicks == watchClicks && forcePress == watchForce && blockScroll.three == blockScroll3
-            && blockScroll.four == blockScroll4 && (tap != nil) == wanted { return }
+            && blockScroll.four == blockScroll4 && edgeSlider == watchSlider && (tap != nil) == wanted { return }
         stop()
         watchClicks = clicks
         watchForce = forcePress
         blockScroll3 = blockScroll.three
         blockScroll4 = blockScroll.four
+        watchSlider = edgeSlider
         if wanted { start() }
+    }
+
+    /// An edge-swipe slider started (true) or ended (false).
+    func setSliding(_ on: Bool) {
+        stateLock.lock(); defer { stateLock.unlock() }
+        if sliding && !on {
+            // Drop the momentum scrolling that follows the lifted fingers.
+            dropMomentumUntil = CFAbsoluteTimeGetCurrent() + 1.5
+        }
+        sliding = on
     }
 
     func restart() {
@@ -329,7 +376,7 @@ final class ClickTap {
     /// was granted again, an old tap no longer receives anything).
     func forceRestart() {
         stateLock.lock(); defer { stateLock.unlock() }
-        let wanted = watchClicks || watchForce || blockScroll3 || blockScroll4
+        let wanted = watchClicks || watchForce || blockScroll3 || blockScroll4 || watchSlider
         stop()
         if wanted { start() }
     }
@@ -339,7 +386,7 @@ final class ClickTap {
         var mask = (CGEventMask(1) << CGEventType.leftMouseDown.rawValue)
                  | (CGEventMask(1) << CGEventType.leftMouseUp.rawValue)
                  | (CGEventMask(1) << CGEventType.leftMouseDragged.rawValue)
-        if blockScroll3 || blockScroll4 {
+        if blockScroll3 || blockScroll4 || watchSlider {
             mask |= (CGEventMask(1) << CGEventType.scrollWheel.rawValue)
         }
         if watchForce {
@@ -382,10 +429,12 @@ final class ClickTap {
         let touches = MultitouchReader.shared.currentTouches
         forceLock.lock(); defer { forceLock.unlock() }
         forceWatching = false
+        forcePoint = nil
         // Only a real press: tap-and-drag starts with a light touch, and a
         // threshold based on that would trigger mid-drag.
         guard touches.count == 1, touches[0].point.pressure >= MultitouchReader.clickPressureFloor else { return }
         let p = touches[0].point
+        forcePoint = p
         forceBaseline = p.pressure
         forcePeak = p.pressure
         sizeBaseline = p.size
@@ -434,7 +483,11 @@ final class ClickTap {
     @discardableResult
     private func fireForcePress(via route: String) -> Bool {
         stateLock.lock(); defer { stateLock.unlock() }
-        guard !forceFired, !ForceCalibration.isActive, let action = actionForForcePress?() else { return false }
+        let live = MultitouchReader.shared.currentTouches.first?.point
+        forceLock.lock()
+        let point = forcePoint ?? live
+        forceLock.unlock()
+        guard !forceFired, !ForceCalibration.isActive, let action = actionForForcePress?(point) else { return false }
         forceFired = true
         Log.breadcrumb("Force press caught by \(route)")
         DispatchQueue.main.async { [weak self] in self?.run?(action) }
@@ -456,6 +509,7 @@ final class ClickTap {
         heldAction = nil
         forceFired = false
         scrollBlocked = false
+        sliding = false
     }
 
     /// Trackpad scrolling while three or four fingers are down is the start
@@ -552,6 +606,12 @@ final class ClickTap {
         if event.getIntegerValueField(.eventSourceUserData) == Self.replayMark { return pass }
 
         if raw == CGEventType.scrollWheel.rawValue {
+            if watchSlider && event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0 {
+                // While an edge-swipe slider moves (and the momentum right
+                // after it), trackpad scrolling would move the page too.
+                let momentum = event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0
+                if sliding || (momentum && CFAbsoluteTimeGetCurrent() < dropMomentumUntil) { return nil }
+            }
             return (blockScroll3 || blockScroll4) ? filterScroll(event) : pass
         }
 
@@ -581,11 +641,15 @@ final class ClickTap {
         }
         if raw == CGEventType.leftMouseUp.rawValue {
             endForceWatch(log: true)
+            let wasForcePress = forceFired
             forceFired = false
             if heldDown != nil, let action = heldAction {
-                // Released without dragging: it was the gesture.
                 heldDown = nil
                 heldAction = nil
+                // A force press already ran its action: the click it started
+                // (in a corner, say) doesn't run one as well.
+                if wasForcePress { return nil }
+                // Released without dragging: it was the gesture.
                 DispatchQueue.main.async { [weak self] in self?.run?(action) }
                 return nil
             }

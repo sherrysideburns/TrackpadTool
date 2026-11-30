@@ -90,6 +90,15 @@ struct MenuBarPanel: View {
                     Label("Settings…", systemImage: "gearshape")
                 }
                 Spacer()
+                if store.isOn(.forcePress) && store.showsGroup(.forcePress) {
+                    Button {
+                        (NSApp.delegate as? AppDelegate)?.showCalibration()
+                    } label: {
+                        Label("Calibrate…", systemImage: "hand.point.up.braille")
+                    }
+                    .help("Match your force press to your Mac’s force click")
+                    Spacer()
+                }
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)

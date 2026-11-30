@@ -49,6 +49,42 @@ enum AX {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
+    /// The normal window under the mouse pointer, and its app. nil over the
+    /// desktop, the Dock, the menu bar or TrackpadTool's own windows.
+    /// Finds the app from the window list first, so it never asks
+    /// TrackpadTool itself (which would only time out).
+    static func windowUnderPointer() -> (window: AXUIElement, pid: pid_t)? {
+        guard let point = CGEvent(source: nil)?.location,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        // Front to back: the first normal window (layer 0) that contains the pointer.
+        var owner: pid_t?
+        for info in list {
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(point),
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            owner = pid
+            break
+        }
+        guard let pid = owner, pid != ownPID else { return nil }
+        var element: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &element) == .success,
+              let hit = element else { return nil }
+        var value: CFTypeRef?
+        let window: AXUIElement
+        if string(hit, kAXRoleAttribute as String) == (kAXWindowRole as String) {
+            window = hit
+        } else if AXUIElementCopyAttributeValue(hit, kAXWindowAttribute as CFString, &value) == .success,
+                  let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() {
+            window = v as! AXUIElement
+        } else {
+            return nil
+        }
+        guard isStandardWindow(window) else { return nil }
+        return (window, pid)
+    }
+
     static func requestTrust() {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
@@ -107,6 +143,11 @@ final class ActionRunner {
             minimizeFrontWindow()
         case .restoreMinimizedWindow:
             restoreLastMinimized()
+        case .restoreAllMinimized:
+            restoreAllMinimized()
+        case .volumeSlider:
+            // Run on its own (a shortcut, a click): just show where the volume is.
+            VolumeSlider.shared.showCurrent()
         case .snapLeft, .snapRight, .snapTop, .snapBottom, .snapTopLeft, .snapTopRight, .snapBottomLeft,
              .snapBottomRight, .snapLeftThird, .snapCenterThird, .snapRightThird, .snapLeftTwoThirds,
              .snapRightTwoThirds, .maximizeWindow, .toggleMaximizeWindow, .centerWindow, .restoreWindowSize,
@@ -212,11 +253,44 @@ final class ActionRunner {
     private var minimizedSingles: [(window: AXUIElement, pid: pid_t)] = []
 
     func minimizeFrontWindow() {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID,
-              let window = WindowSnapper.focusedWindow() else { return }
-        if AX.set(window, kAXMinimizedAttribute as String, true) {
-            minimizedSingles.append((window, app.processIdentifier))
+        let target: (window: AXUIElement, pid: pid_t)?
+        if SettingsStore.shared.settings.minimizeUnderPointer, let hit = AX.windowUnderPointer() {
+            target = hit
+        } else if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID,
+                  let window = WindowSnapper.focusedWindow() {
+            target = (window, app.processIdentifier)
+        } else {
+            target = nil
+        }
+        guard let t = target else { return }
+        if AX.set(t.window, kAXMinimizedAttribute as String, true) {
+            minimizedSingles.append((t.window, t.pid))
             if minimizedSingles.count > 50 { minimizedSingles.removeFirst() }
+        }
+    }
+
+    /// Every minimized window of every app comes back from the Dock; the one
+    /// minimized last ends up in front.
+    func restoreAllMinimized() {
+        var restored: [(window: AXUIElement, app: NSRunningApplication)] = []
+        for app in regularApps() {
+            for window in AX.windows(of: app.processIdentifier)
+            where AX.bool(window, kAXMinimizedAttribute as String) == true {
+                if app.isHidden { _ = app.unhide() }
+                if AX.set(window, kAXMinimizedAttribute as String, false) { restored.append((window, app)) }
+            }
+        }
+        // Prefer the window minimized last by TrackpadTool, if it came back.
+        let last = minimizedSingles.last.flatMap { single in
+            restored.first { CFEqual($0.window, single.window) }
+        } ?? restored.last
+        minimizedSingles = []
+        minimizedByUs = []
+        if let front = last {
+            AX.activate(front.app)
+            AXUIElementPerformAction(front.window, kAXRaiseAction as CFString)
+        } else {
+            GlassHUD.shared.show(symbol: "dock.rectangle", text: "No minimized windows")
         }
     }
 

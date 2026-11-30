@@ -6,8 +6,9 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it can do
 
-- **Gestures:** three- and four-finger swipes and clicks, TipTap (rest one finger, tap another beside it), swipes in from the edge, clicks in a trackpad corner, and force press (Advanced mode).
-- **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize, window snapping (halves, quarters, thirds, maximize, next display), tabs, Stage Manager, editing (copy, paste, undo, find…), media keys, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
+- **Gestures:** three- and four-finger swipes and clicks, TipTap (rest one finger, tap another beside it), swipes in from the edge, clicks in a trackpad corner, and force press, also per corner (Advanced mode).
+- **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize (the front window or the one under the pointer) and bring back, window snapping (halves, quarters, thirds, maximize, next display), tabs, Stage Manager, editing (copy, paste, undo, find…), media keys, a volume slider that follows your fingers, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
+- **Actions page:** every action with what it does and where you use it; attach one to a gesture from there.
 - **Per app:** give a gesture a different action in one app (Advanced mode).
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).
 - **Combos:** save your setup, or parts of it, as a `.tpt` file to share. Imported files are always shown for review before anything changes.
@@ -48,10 +49,11 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `GestureRecognizer.swift`: turns finger movement into swipes, TipTaps and edge swipes
 - `GestureEngine.swift`: connects gestures to actions; watches clicks, corner clicks, force press and scrolling
 - `ActionRunner.swift`: runs actions (keys, media keys, Dock features, screenshots)
+- `Volume.swift`: the volume slider (CoreAudio) and its volume bubble
 - `WindowSnapper.swift`, `WindowSwitcher.swift`: window snapping and the app switcher
 - `HotKeys.swift`, `ShortcutsPane.swift`: global keyboard shortcuts
 - `Profiles.swift`, `Combos.swift`, `ProfilesView.swift`: combos (.tpt files)
-- `SettingsView.swift`, `MenuBarPanel.swift`, `Welcome.swift`: the settings window, the menu bar dropdown and the first-launch window
+- `SettingsView.swift`, `ActionsPane.swift`, `MenuBarPanel.swift`, `Welcome.swift`: the settings window, the Actions page, the menu bar dropdown and the first-launch window
 - `Log.swift`: error log, crash and freeze notes
 
 Every change on GitHub is compiled automatically (see the Actions tab).

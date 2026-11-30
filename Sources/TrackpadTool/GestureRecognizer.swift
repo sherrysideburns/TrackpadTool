@@ -10,6 +10,7 @@ final class GestureRecognizer {
     enum Event {
         case trigger(Gesture)
         case step(Int)          // +1 = moved right, -1 = moved left
+        case slide(Float)       // fingers moved up (+) or down after an up/down swipe, share of the height
         case ended              // all fingers lifted after a swipe
     }
 
@@ -18,6 +19,8 @@ final class GestureRecognizer {
     /// Only look for these when a gesture of that kind is in use.
     var detectTipTap = false
     var detectEdges = false
+    /// Report `.slide` after up/down swipes (a slider such as the volume is in use).
+    var reportSlides = false
 
     /// How far the fingers must travel (fraction of the trackpad) to count as a swipe.
     var swipeThreshold: Float = 0.10
@@ -37,6 +40,7 @@ final class GestureRecognizer {
     private var fired = false
     private var horizontal = false
     private var stepAnchorX: Float = 0
+    private var slideLastY: Float = 0
     private var dead = false
 
     // TipTap state
@@ -49,6 +53,9 @@ final class GestureRecognizer {
     private var edgeCandidate: Gesture?
     private var edgeStart = (x: Float(0), y: Float(0))
     private var edgeFired = false
+    /// An edge swipe up or down that keeps reporting `.slide` until the fingers lift.
+    private var edgeSliding = false
+    private var edgeSlideLastY: Float = 0
 
     func process(_ points: [TouchPoint], timestamp t: Double) {
         let ids = Set(points.map { $0.id })
@@ -113,10 +120,23 @@ final class GestureRecognizer {
         let n = points.count
         if n != 2 {
             edgeCandidate = nil
+            if edgeSliding {
+                edgeSliding = false
+                onEvent?(.ended)
+            }
             if n == 0 { edgeFired = false }
             return
         }
         let c = centroid(points)
+
+        if edgeSliding {
+            let dy = c.y - edgeSlideLastY
+            if abs(dy) >= 0.002 {
+                edgeSlideLastY = c.y
+                onEvent?(.slide(dy))
+            }
+            return
+        }
 
         if edgeCandidate == nil && !edgeFired && !added.isEmpty {
             // Both fingers must land together, near one edge.
@@ -149,6 +169,10 @@ final class GestureRecognizer {
             edgeFired = true
             edgeCandidate = nil
             onEvent?(.trigger(candidate))
+            if reportSlides && candidate.isVerticalSlide {
+                edgeSliding = true
+                edgeSlideLastY = c.y
+            }
         }
     }
 
@@ -176,6 +200,7 @@ final class GestureRecognizer {
             activeCount = n
             anchor = c
             stepAnchorX = c.x
+            slideLastY = c.y
             if !fired { sessionFingers = n }
             return
         }
@@ -190,7 +215,17 @@ final class GestureRecognizer {
             }
             return
         }
-        if fired { return }
+        if fired {
+            // After an up/down swipe the fingers can keep moving a slider.
+            if reportSlides {
+                let dy = c.y - slideLastY
+                if abs(dy) >= 0.002 {
+                    slideLastY = c.y
+                    onEvent?(.slide(dy))
+                }
+            }
+            return
+        }
 
         let dx = c.x - anchor.x
         let dy = c.y - anchor.y
@@ -203,6 +238,7 @@ final class GestureRecognizer {
             }
         } else if abs(dy) > swipeThreshold && abs(dy) > abs(dx) * 1.5 {
             fired = true
+            slideLastY = c.y
             if let g = Gesture.swipe(fingers: sessionFingers, dx: dx, dy: dy, horizontal: false) {
                 onEvent?(.trigger(g))
             }

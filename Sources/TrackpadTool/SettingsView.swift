@@ -4,13 +4,14 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 enum Pane: String, CaseIterable, Identifiable {
-    case gestures, shortcuts, gestureSettings, modules, stageManager, profiles, permissions, general
+    case gestures, actions, shortcuts, gestureSettings, modules, stageManager, profiles, permissions, general
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .gestures: return "Gestures"
+        case .actions: return "Actions"
         case .shortcuts: return "Shortcuts"
         case .gestureSettings: return "Gesture settings"
         case .modules: return "Modules"
@@ -24,6 +25,7 @@ enum Pane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .gestures: return "hand.point.up.left"
+        case .actions: return "bolt"
         case .shortcuts: return "command"
         case .gestureSettings: return "slider.horizontal.3"
         case .modules: return "square.grid.2x2"
@@ -83,8 +85,6 @@ final class NavigationModel: ObservableObject {
     }
     /// Bundle identifier of the app being edited; nil = all apps.
     @Published var app: String?
-    /// The force press calibration sheet is open.
-    @Published var calibratingForce = false
 }
 
 struct SettingsView: View {
@@ -112,6 +112,7 @@ struct SettingsView: View {
         } detail: {
             switch nav.pane ?? .gestures {
             case .gestures: GesturesPane(status: status, nav: nav)
+            case .actions: ActionsPane(nav: nav)
             case .shortcuts:
                 if store.settings.advancedMode { ShortcutsPane() } else { GeneralPane(status: status, nav: nav) }
             case .modules: ModulesPane(status: status)
@@ -370,6 +371,10 @@ struct GestureRow: View {
                 }
                 .padding(.leading, 28)
             }
+            if let kind = editable?.kind, kind.hasOptions {
+                ActionOptions(kind: kind)
+                    .padding(.leading, 28)
+            }
         }
     }
 
@@ -409,15 +414,20 @@ struct GestureRow: View {
     }
 
     private func subtitle(_ config: ActionConfig) -> String {
-        let isClick = gesture.isClick || gesture.group == .tipTap || gesture.group == .edgeSwipes || gesture == .forcePress
+        let isClick = gesture.isPressLike
         switch config.kind {
-        case .macDefault: return gesture == .forcePress ? "Look Up, as usual" : "Not changed"
+        case .macDefault:
+            if gesture.isCornerForce { return "Same as Force press" }
+            return gesture == .forcePress ? "Look Up, as usual" : "Not changed"
         case .doNothing: return gesture.isClick ? "Click is blocked" : "Ignored"
         case .hideAllApps: return "Like ⌘H in every app at once"
         case .restoreHiddenApps: return "Brings back what was hidden"
         case .windowSwitcher: return isClick ? "Jumps to your previous app" : "Like ⌘Tab: hold to browse, lift to switch"
         case .minimizeAllWindows: return "Every window goes into the Dock"
-        case .minimizeWindow: return "Sends the front window to the Dock"
+        case .minimizeWindow:
+            return store.settings.minimizeUnderPointer ? "Sends the window under the pointer to the Dock" : "Sends the front window to the Dock"
+        case .restoreAllMinimized: return "Every minimized window comes back"
+        case .volumeSlider: return gesture.isVerticalSlide ? "Keep your fingers down and slide" : "Only slides on an up or down swipe"
         case .restoreMinimizedWindow: return "Brings back the last window you minimized"
         case .toggleMaximizeWindow: return "Fills the screen; do it again to restore"
         case .maximizeAllWindows: return "Every open window fills its screen"
@@ -695,16 +705,6 @@ struct GeneralPane: View {
             }
             .formStyle(.grouped)
         }
-        .sheet(isPresented: $nav.calibratingForce) {
-            ForceCalibrationSheet { value in
-                if let value = value {
-                    store.settings.forceCalibration = value
-                    store.settings.forceStrength = .matchMac
-                    Log.info(String(format: "Force press calibrated: macOS force-clicks at %.0f", value))
-                }
-                nav.calibratingForce = false
-            }
-        }
         .onAppear { conflicts.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             conflicts.refresh()
@@ -746,7 +746,7 @@ struct GestureSettingsSections: View {
                                     }
                                 }
                                 .pickerStyle(.segmented)
-                                Button("Calibrate…") { nav.calibratingForce = true }
+                                Button("Calibrate…") { (NSApp.delegate as? AppDelegate)?.showCalibration() }
                             }
                         } else {
                             moduleOff("Force press")

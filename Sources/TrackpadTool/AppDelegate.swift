@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
     private var reportWindow: NSWindow?
+    private var calibrationWindow: NSWindow?
     private var retryTimer: Timer?
     private let popover = NSPopover()
     private let status = StatusWatcher.shared
@@ -96,6 +97,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.breadcrumb("Opened Report a problem")
         NSApp.activate(ignoringOtherApps: true)
         reportWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Force press calibration, in its own window (from Settings or the dropdown).
+    func showCalibration() {
+        if popover.isShown { popover.performClose(nil) }
+        if calibrationWindow == nil {
+            let view = ForceCalibrationSheet { [weak self] value in
+                if let value = value {
+                    let store = SettingsStore.shared
+                    store.settings.forceCalibration = value
+                    store.settings.forceStrength = .matchMac
+                    Log.info(String(format: "Force press calibrated: macOS force-clicks at %.0f", value))
+                    GlassHUD.shared.show(symbol: "hand.point.up.braille", text: "Force press matches macOS")
+                }
+                self?.calibrationWindow?.close()
+            }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.styleMask = [.titled, .closable]
+            window.title = "Calibrate force press"
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center()
+            calibrationWindow = window
+        }
+        Log.breadcrumb("Opened force press calibration")
+        NSApp.activate(ignoringOtherApps: true)
+        calibrationWindow?.makeKeyAndOrderFront(nil)
     }
 
     /// The first-launch window: Accessibility, then how to start.
@@ -215,6 +243,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if let window = notification.object as? NSWindow {
             if window === settingsWindow { status.watch("settings", false) }
             if window === welcomeWindow { status.watch("welcome", false) }
+            if window === calibrationWindow {
+                calibrationWindow = nil
+                // Force presses work again, whether or not the view noticed it closed.
+                ForceCalibration.isActive = false
+                DispatchQueue.main.async { GestureEngine.shared.reconfigure() }
+            }
         }
         DispatchQueue.main.async { self.applyDockPolicy() }
     }

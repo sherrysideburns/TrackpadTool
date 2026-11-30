@@ -27,7 +27,7 @@ enum GestureGroup: String, CaseIterable, Identifiable {
         case .tipTap: return "Rest one finger on the trackpad, then tap a second finger to its left or right."
         case .edgeSwipes: return "Put two fingers right at the edge of the trackpad and swipe inward."
         case .cornerClicks: return "Click with one finger in a corner of the trackpad."
-        case .forcePress: return "Press with one finger until you feel a second, deeper click."
+        case .forcePress: return "Press with one finger until you feel a second, deeper click. A corner left on “Same as Force press” does what Force press does."
         }
     }
 
@@ -71,6 +71,16 @@ enum Corner: String, CaseIterable, Identifiable, Codable {
         case .topRight: return .cornerTopRight
         case .bottomLeft: return .cornerBottomLeft
         case .bottomRight: return .cornerBottomRight
+        }
+    }
+
+    /// Force press in this corner (Advanced).
+    var forceGesture: Gesture {
+        switch self {
+        case .topLeft: return .forceTopLeft
+        case .topRight: return .forceTopRight
+        case .bottomLeft: return .forceBottomLeft
+        case .bottomRight: return .forceBottomRight
         }
     }
 
@@ -130,6 +140,8 @@ enum Gesture: String, CaseIterable, Identifiable {
     case cornerTopLeft = "corner-topLeft", cornerTopRight = "corner-topRight"
     case cornerBottomLeft = "corner-bottomLeft", cornerBottomRight = "corner-bottomRight"
     case forcePress = "force-press"
+    case forceTopLeft = "force-topLeft", forceTopRight = "force-topRight"
+    case forceBottomLeft = "force-bottomLeft", forceBottomRight = "force-bottomRight"
 
     var id: String { rawValue }
     var key: String { rawValue }
@@ -141,7 +153,7 @@ enum Gesture: String, CaseIterable, Identifiable {
         case .tipTapLeft, .tipTapRight: return .tipTap
         case .edgeLeft, .edgeRight, .edgeTop, .edgeBottom: return .edgeSwipes
         case .cornerTopLeft, .cornerTopRight, .cornerBottomLeft, .cornerBottomRight: return .cornerClicks
-        case .forcePress: return .forcePress
+        case .forcePress, .forceTopLeft, .forceTopRight, .forceBottomLeft, .forceBottomRight: return .forcePress
         }
     }
 
@@ -163,6 +175,10 @@ enum Gesture: String, CaseIterable, Identifiable {
         case .cornerBottomLeft: return "Bottom-left corner"
         case .cornerBottomRight: return "Bottom-right corner"
         case .forcePress: return "Force press"
+        case .forceTopLeft: return "In the top-left corner"
+        case .forceTopRight: return "In the top-right corner"
+        case .forceBottomLeft: return "In the bottom-left corner"
+        case .forceBottomRight: return "In the bottom-right corner"
         }
     }
 
@@ -179,10 +195,10 @@ enum Gesture: String, CaseIterable, Identifiable {
         case .edgeRight: return "arrow.left.to.line"
         case .edgeTop: return "arrow.down.to.line"
         case .edgeBottom: return "arrow.up.to.line"
-        case .cornerTopLeft: return "arrow.up.left.square"
-        case .cornerTopRight: return "arrow.up.right.square"
-        case .cornerBottomLeft: return "arrow.down.left.square"
-        case .cornerBottomRight: return "arrow.down.right.square"
+        case .cornerTopLeft, .forceTopLeft: return "arrow.up.left.square"
+        case .cornerTopRight, .forceTopRight: return "arrow.up.right.square"
+        case .cornerBottomLeft, .forceBottomLeft: return "arrow.down.left.square"
+        case .cornerBottomRight, .forceBottomRight: return "arrow.down.right.square"
         case .forcePress: return "hand.tap"
         }
     }
@@ -191,6 +207,21 @@ enum Gesture: String, CaseIterable, Identifiable {
     var isClick: Bool {
         switch self {
         case .threeClick, .fourClick, .cornerTopLeft, .cornerTopRight, .cornerBottomLeft, .cornerBottomRight: return true
+        default: return false
+        }
+    }
+
+    /// A force press in one corner; left unset, it does what Force press does.
+    var isCornerForce: Bool { group == .forcePress && self != .forcePress }
+
+    /// A click, tap or press rather than a movement (for wording).
+    var isPressLike: Bool { isClick || group == .tipTap || group == .edgeSwipes || group == .forcePress }
+
+    /// Up/down swipes, where the fingers can keep moving afterwards: these
+    /// can drive a slider such as the volume.
+    var isVerticalSlide: Bool {
+        switch self {
+        case .threeSwipeUp, .threeSwipeDown, .fourSwipeUp, .fourSwipeDown, .edgeTop, .edgeBottom: return true
         default: return false
         }
     }
@@ -299,13 +330,13 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .windowControl: return "Hide everything, bring it back, switch apps like ⌘Tab, and minimize windows."
+        case .windowControl: return "Hide everything, bring it back, switch apps like ⌘Tab, and minimize windows or bring them all back."
         case .windowSnapping: return "Snap the front window to a half, a quarter or the full screen, like Windows Snap, or maximize every window."
         case .tabs: return "Next, previous, new, close and reopen tabs in browsers, Finder and most apps."
         case .stageManager: return "Turn Stage Manager on or off, flip between stages, and show or hide the recent apps strip."
         case .shortcutsAndApps: return "Run any keyboard shortcut, open an app, or bring up Force Quit."
         case .editing: return "Copy, paste, undo, find, save, jump through text and emoji, in any app."
-        case .media: return "Play or pause, skip tracks and change the volume, like the media keys on your keyboard."
+        case .media: return "Play or pause, skip tracks and change the volume, like the media keys on your keyboard, or slide the volume with your fingers."
         case .screenshots: return "Capture an area, a window or the whole screen, to a file or the clipboard, or open the screenshot toolbar."
         case .macControls: return "Mission Control, App Exposé, Show Desktop, Launchpad, Spotlight, Lock Screen, and moving between Spaces."
         case .middleClick: return "Adds a middle-click action, handy for opening links in new tabs."
@@ -314,7 +345,7 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
         case .tipTap: return "Rest one finger and tap another beside it. Starts set to previous/next tab."
         case .edgeSwipes: return "Swipe two fingers in from an edge of the trackpad."
         case .cornerClicks: return "Click in one of the four corners of the trackpad."
-        case .forcePress: return "Give a force press its own action. Until you pick one, Look Up keeps working."
+        case .forcePress: return "Give a force press its own action, and each corner of the trackpad its own if you like. Until you pick one, Look Up keeps working."
         case .perAppGestures: return "Give any gesture a different action in specific apps."
         }
     }
@@ -398,6 +429,9 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case screenshotScreen, screenshotWindow, screenshotAreaToClipboard, screenshotScreenToClipboard, screenshotToolbar
     // Mission Control and Spaces (added in 0.10)
     case missionControl, appExpose, showDesktop, launchpad, previousSpace, nextSpace, spotlight, lockScreen
+    // Added in 0.2.0
+    case restoreAllMinimized
+    case volumeSlider
 
     var id: String { rawValue }
 
@@ -480,6 +514,8 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .nextSpace: return "Space to the right"
         case .spotlight: return "Spotlight"
         case .lockScreen: return "Lock Screen"
+        case .restoreAllMinimized: return "Bring back all minimized windows"
+        case .volumeSlider: return "Volume slider"
         }
     }
 
@@ -539,7 +575,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .macDefault, .doNothing: return nil
         case .hideAllApps, .restoreHiddenApps, .windowSwitcher, .minimizeWindow, .restoreMinimizedWindow,
-             .minimizeAllWindows: return .windowControl
+             .minimizeAllWindows, .restoreAllMinimized: return .windowControl
         case .snapLeft, .snapRight, .snapTop, .snapBottom, .snapTopLeft, .snapTopRight, .snapBottomLeft,
              .snapBottomRight, .snapLeftThird, .snapCenterThird, .snapRightThird, .snapLeftTwoThirds,
              .snapRightTwoThirds, .maximizeWindow, .toggleMaximizeWindow, .maximizeAllWindows, .centerWindow,
@@ -551,7 +587,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .copy, .paste, .cut, .undo, .redo, .pasteWithoutFormatting, .selectAll,
              .find, .findNext, .save, .newDocument, .deleteWord, .lineStart, .lineEnd,
              .documentStart, .documentEnd, .emojiPicker: return .editing
-        case .playPause, .nextTrack, .previousTrack, .volumeUp, .volumeDown, .mute: return .media
+        case .playPause, .nextTrack, .previousTrack, .volumeUp, .volumeDown, .mute, .volumeSlider: return .media
         case .screenshotArea, .screenshotScreen, .screenshotWindow, .screenshotAreaToClipboard,
              .screenshotScreenToClipboard, .screenshotToolbar: return .screenshots
         case .missionControl, .appExpose, .showDesktop, .launchpad, .previousSpace, .nextSpace,
@@ -578,11 +614,19 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     func fits(_ gesture: Gesture) -> Bool {
         switch self {
         case .middleClick:
-            return gesture.isClick || gesture.group == .tipTap || gesture == .forcePress
+            return gesture.isClick || gesture.group == .tipTap || gesture.group == .forcePress
+        case .volumeSlider:
+            return gesture.isVerticalSlide
         default:
             return true
         }
     }
+
+    /// Actions that only make sense on a gesture (not on a keyboard shortcut).
+    var needsGesture: Bool { self == .middleClick || self == .volumeSlider }
+
+    /// Actions that need something chosen first (a shortcut or an app).
+    var needsSetup: Bool { self == .keyboardShortcut || self == .openApp }
 
     /// Actions that open a switcher you browse while your fingers stay down.
     var isSwitcher: Bool { self == .windowSwitcher || self == .stageSwitcher }
@@ -591,10 +635,104 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var worksWithoutAccessibility: Bool {
         switch self {
         case .macDefault, .doNothing, .hideAllApps, .restoreHiddenApps, .openApp, .toggleStageManager, .toggleStageStrip,
-             .missionControl, .appExpose, .showDesktop, .launchpad:
+             .missionControl, .appExpose, .showDesktop, .launchpad, .volumeSlider:
             return true
         default:
             return false
+        }
+    }
+}
+
+// MARK: - Action menu groups
+
+/// How actions are grouped in the action menus and on the Actions page.
+/// Separate from modules: a module switches actions on or off, a category
+/// only decides where an action is listed.
+enum ActionCategory: String, CaseIterable, Identifiable {
+    case windows, snapping, apps, tabs, editing, media, screenshots, spaces, stageManager, other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .windows: return "Windows"
+        case .snapping: return "Snapping"
+        case .apps: return "Apps & switching"
+        case .tabs: return "Tabs"
+        case .editing: return "Editing"
+        case .media: return "Media"
+        case .screenshots: return "Screenshots"
+        case .spaces: return "Mission Control & Spaces"
+        case .stageManager: return "Stage Manager"
+        case .other: return "Other"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .windows: return "macwindow.on.rectangle"
+        case .snapping: return "rectangle.split.2x1"
+        case .apps: return "app.badge"
+        case .tabs: return "square.on.square"
+        case .editing: return "doc.on.clipboard"
+        case .media: return "playpause"
+        case .screenshots: return "camera.viewfinder"
+        case .spaces: return "rectangle.3.group"
+        case .stageManager: return "squares.leading.rectangle"
+        case .other: return "ellipsis.circle"
+        }
+    }
+
+    /// The actions in this group, in menu order.
+    var actions: [ActionKind] { ActionKind.allCases.filter { $0.category == self } }
+}
+
+extension ActionKind {
+    var category: ActionCategory? {
+        switch self {
+        case .macDefault, .doNothing: return nil
+        case .minimizeWindow, .restoreMinimizedWindow, .minimizeAllWindows, .restoreAllMinimized,
+             .hideAllApps, .restoreHiddenApps: return .windows
+        case .snapLeft, .snapRight, .snapTop, .snapBottom, .snapTopLeft, .snapTopRight, .snapBottomLeft,
+             .snapBottomRight, .snapLeftThird, .snapCenterThird, .snapRightThird, .snapLeftTwoThirds,
+             .snapRightTwoThirds, .maximizeWindow, .toggleMaximizeWindow, .maximizeAllWindows, .centerWindow,
+             .restoreWindowSize, .moveToNextDisplay: return .snapping
+        case .windowSwitcher, .openApp, .forceQuit: return .apps
+        case .nextTab, .previousTab, .newTab, .closeTab, .reopenTab: return .tabs
+        case .copy, .paste, .cut, .undo, .redo, .pasteWithoutFormatting, .selectAll,
+             .find, .findNext, .save, .newDocument, .deleteWord, .lineStart, .lineEnd,
+             .documentStart, .documentEnd, .emojiPicker: return .editing
+        case .playPause, .nextTrack, .previousTrack, .volumeSlider, .volumeUp, .volumeDown, .mute: return .media
+        case .screenshotArea, .screenshotScreen, .screenshotWindow, .screenshotAreaToClipboard,
+             .screenshotScreenToClipboard, .screenshotToolbar: return .screenshots
+        case .missionControl, .appExpose, .showDesktop, .launchpad, .previousSpace, .nextSpace,
+             .spotlight, .lockScreen: return .spaces
+        case .stageSwitcher, .previousStage, .toggleStageManager, .toggleStageStrip: return .stageManager
+        case .keyboardShortcut, .middleClick: return .other
+        }
+    }
+}
+
+/// How far the fingers move for the volume slider to go from 0 to 100 %.
+enum SliderSpeed: String, Codable, CaseIterable, Identifiable {
+    case slow, normal, fast
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .slow: return "Slow"
+        case .normal: return "Normal"
+        case .fast: return "Fast"
+        }
+    }
+
+    /// Share of the trackpad's height for the full range.
+    var fullRange: Float {
+        switch self {
+        case .slow: return 0.9
+        case .normal: return 0.6
+        case .fast: return 0.35
         }
     }
 }
@@ -723,6 +861,10 @@ struct Settings: Codable, Equatable {
     var keyShortcuts: [KeyBinding] = []
     /// Apps whose window snaps into place when they open (Advanced).
     var launchPositions: [String: LaunchPosition] = [:]
+    /// Minimize window acts on the window under the pointer instead of the front one.
+    var minimizeUnderPointer: Bool = false
+    /// How quickly the volume slider follows your fingers.
+    var sliderSpeed: SliderSpeed = .normal
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -813,6 +955,8 @@ struct Settings: Codable, Equatable {
         windowGap = (try? c.decodeIfPresent(Double.self, forKey: .windowGap)) ?? 0
         keyShortcuts = ((try? c.decodeIfPresent([Lossy<KeyBinding>].self, forKey: .keyShortcuts)) ?? []).compactMap(\.value)
         launchPositions = ((try? c.decodeIfPresent([String: Lossy<LaunchPosition>].self, forKey: .launchPositions)) ?? [:]).compactMapValues(\.value)
+        minimizeUnderPointer = (try? c.decodeIfPresent(Bool.self, forKey: .minimizeUnderPointer)) ?? false
+        sliderSpeed = (try? c.decodeIfPresent(SliderSpeed.self, forKey: .sliderSpeed)) ?? .normal
     }
 }
 
@@ -827,10 +971,11 @@ extension ActionConfig {
 
     /// One full sentence: what happens when you do the gesture.
     func explanation(for gesture: Gesture) -> String {
-        let clickLike = gesture.isClick || gesture.group == .tipTap || gesture.group == .edgeSwipes || gesture == .forcePress
+        let clickLike = gesture.isPressLike
         func snap(_ part: String) -> String { "Moves and resizes the front window to fill the \(part) of the screen." }
         switch kind {
         case .macDefault:
+            if gesture.isCornerForce { return "Does whatever your Force press is set to." }
             return gesture == .forcePress ? "Look Up, as macOS normally does." : "Whatever macOS itself does with this gesture; TrackpadTool leaves it alone."
         case .doNothing:
             return gesture.isClick ? "Nothing: the click is blocked." : "Nothing: the gesture is ignored."
@@ -839,7 +984,10 @@ extension ActionConfig {
         case .windowSwitcher:
             return clickLike ? "Jumps straight back to the app you used before."
                              : "Opens the app switcher, like ⌘Tab: keep your fingers down and move to browse, lift them to switch to the highlighted app."
-        case .minimizeWindow: return "Minimizes the front window into the Dock."
+        case .minimizeWindow:
+            return SettingsStore.shared.settings.minimizeUnderPointer
+                ? "Minimizes the window under the pointer into the Dock (or the front window, if there's none)."
+                : "Minimizes the front window into the Dock."
         case .restoreMinimizedWindow: return "Brings back the window you minimized most recently."
         case .minimizeAllWindows: return "Minimizes every open window into the Dock."
         case .snapLeft: return snap("left half")
@@ -917,6 +1065,11 @@ extension ActionConfig {
         case .nextSpace: return "Moves to the Space (desktop or full-screen app) on the right (⌃→)."
         case .spotlight: return "Opens Spotlight search (⌘Space)."
         case .lockScreen: return "Locks your Mac right away; you need your password or Touch ID to get back in (⌃⌘Q)."
+        case .restoreAllMinimized: return "Brings back every minimized window from the Dock at once."
+        case .volumeSlider:
+            return gesture.isVerticalSlide
+                ? "Swipe, then keep your fingers down: the volume follows them up and down until you lift them."
+                : "Shows the volume; it only slides on an up or down swipe."
         }
     }
 }

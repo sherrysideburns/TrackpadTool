@@ -24,7 +24,7 @@ struct ActionMenu: View {
                 Divider()
             }
             ForEach(groups) { group in
-                if group.module == nil {
+                if group.category == nil {
                     ForEach(group.actions) { k in
                         check(k.title, selected: k == current) { onSelect(k) }
                     }
@@ -47,7 +47,7 @@ struct ActionMenu: View {
     private var groups: [SettingsStore.OptionGroup] {
         store.optionGroups(current: current, gesture: gesture).compactMap { g in
             let actions = g.actions.filter { !exclude.contains($0) || $0 == current }
-            return actions.isEmpty ? nil : SettingsStore.OptionGroup(module: g.module, actions: actions)
+            return actions.isEmpty ? nil : SettingsStore.OptionGroup(category: g.category, actions: actions)
         }
     }
 

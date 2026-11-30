@@ -208,27 +208,33 @@ final class SettingsStore: ObservableObject {
 
     struct OptionGroup: Identifiable {
         /// nil for the first group (macOS default, Do nothing).
-        let module: ModuleID?
+        let category: ActionCategory?
         let actions: [ActionKind]
-        var id: String { module?.rawValue ?? "basic" }
-        var title: String { module?.title ?? "" }
+        var id: String { category?.rawValue ?? "basic" }
+        var title: String { category?.title ?? "" }
     }
 
-    /// Defaults first, then one group per switched-on action module.
-    /// Outside Advanced mode, advanced actions are left out (the current
-    /// one always stays, so nothing disappears).
+    /// Whether an action can be picked: its module is on and, outside
+    /// Advanced mode, it isn't an advanced action.
+    func offers(_ k: ActionKind, for gesture: Gesture? = nil) -> Bool {
+        if let m = k.module, !isOn(m) { return false }
+        if let g = gesture, !k.fits(g) { return false }
+        if gesture == nil && k.needsGesture { return false }
+        return settings.advancedMode || !k.isAdvanced
+    }
+
+    /// Defaults first, then one group per category (Windows, Snapping, …),
+    /// holding the actions of switched-on modules. Outside Advanced mode,
+    /// advanced actions are left out (the current one always stays, so
+    /// nothing disappears).
     func optionGroups(current: ActionKind?, gesture: Gesture? = nil) -> [OptionGroup] {
-        var groups = [OptionGroup(module: nil, actions: [.macDefault, .doNothing])]
-        for m in ModuleID.allCases where m.kind == .actions && isOn(m) {
-            let actions = m.actions.filter { k in
-                if k == current { return true }
-                if let g = gesture, !k.fits(g) { return false }
-                return settings.advancedMode || !k.isAdvanced
-            }
-            if !actions.isEmpty { groups.append(OptionGroup(module: m, actions: actions)) }
+        var groups = [OptionGroup(category: nil, actions: [.macDefault, .doNothing])]
+        for c in ActionCategory.allCases {
+            let actions = c.actions.filter { $0 == current || offers($0, for: gesture) }
+            if !actions.isEmpty { groups.append(OptionGroup(category: c, actions: actions)) }
         }
         if let current = current, !groups.contains(where: { $0.actions.contains(current) }) {
-            groups.append(OptionGroup(module: current.module, actions: [current]))
+            groups.append(OptionGroup(category: current.category, actions: [current]))
         }
         return groups
     }
