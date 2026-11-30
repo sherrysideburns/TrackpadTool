@@ -8,7 +8,7 @@ import SwiftUI
 /// Reads and sets the volume of the current output (speakers, headphones),
 /// the same value the volume keys change. Needs no permission.
 enum SystemVolume {
-    private static func outputDevice() -> AudioDeviceID? {
+    static func outputDevice() -> AudioDeviceID? {
         var id = AudioDeviceID(0)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
@@ -46,8 +46,8 @@ enum SystemVolume {
         return AudioObjectIsPropertySettable(device, &volumeAddress, &settable) == noErr && settable.boolValue
     }
 
-    static func set(_ level: Float) {
-        guard let device = outputDevice() else { return }
+    static func set(_ level: Float, on given: AudioDeviceID? = nil) {
+        guard let device = given ?? outputDevice() else { return }
         var value = Float32(min(max(level, 0), 1))
         let size = UInt32(MemoryLayout<Float32>.size)
         let status = AudioObjectSetPropertyData(device, &volumeAddress, 0, nil, size, &value)
@@ -62,8 +62,8 @@ enum SystemVolume {
         return value != 0
     }
 
-    static func setMuted(_ muted: Bool) {
-        guard let device = outputDevice(), AudioObjectHasProperty(device, &muteAddress) else { return }
+    static func setMuted(_ muted: Bool, on given: AudioDeviceID? = nil) {
+        guard let device = given ?? outputDevice(), AudioObjectHasProperty(device, &muteAddress) else { return }
         var value = UInt32(muted ? 1 : 0)
         AudioObjectSetPropertyData(device, &muteAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
     }
@@ -79,6 +79,9 @@ final class VolumeSlider {
     private var level: Float = 0
     private var active = false
     private var lastSet: Float = -1
+    /// Looked up once per slide, not on every movement.
+    private var device: AudioDeviceID?
+    private var muted = false
 
     private init() {}
 
@@ -90,9 +93,11 @@ final class VolumeSlider {
             return
         }
         active = true
+        device = SystemVolume.outputDevice()
+        muted = SystemVolume.isMuted
         level = current
         lastSet = current
-        VolumeHUD.shared.show(level: level, muted: SystemVolume.isMuted)
+        VolumeHUD.shared.show(level: level, muted: muted)
     }
 
     /// The fingers moved up (positive) or down, as a share of the trackpad's height.
@@ -103,11 +108,10 @@ final class VolumeSlider {
         // A tiny change isn't worth a call to the audio system.
         guard abs(level - lastSet) >= 0.004 || level == 0 || level == 1, level != lastSet else { return }
         lastSet = level
-        SystemVolume.set(level)
-        var muted = SystemVolume.isMuted
+        SystemVolume.set(level, on: device)
         if muted && level > 0 {
             // Turning the volume up unmutes, as the volume keys do.
-            SystemVolume.setMuted(false)
+            SystemVolume.setMuted(false, on: device)
             muted = false
         }
         VolumeHUD.shared.show(level: level, muted: muted)
@@ -158,8 +162,12 @@ final class VolumeHUD {
         let panel = makePanel()
         if !panel.isVisible || panel.alphaValue < 1 {
             generation += 1
-            place(panel)
-            panel.alphaValue = 1
+            if !panel.isVisible { place(panel) }
+            // Through the animator, so a fade that's still running is replaced.
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0
+                panel.animator().alphaValue = 1
+            }
             panel.orderFrontRegardless()
         }
     }

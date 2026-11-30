@@ -217,7 +217,9 @@ final class GestureRecognizer {
         }
         if fired {
             // After an up/down swipe the fingers can keep moving a slider.
-            if reportSlides {
+            // Only with all the swipe's fingers down: with fewer, it would
+            // scroll or move the pointer at the same time.
+            if reportSlides && n == sessionFingers {
                 let dy = c.y - slideLastY
                 if abs(dy) >= 0.002 {
                     slideLastY = c.y

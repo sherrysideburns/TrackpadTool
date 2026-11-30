@@ -300,6 +300,8 @@ final class ClickTap {
     /// An edge swipe drives a slider: its two-finger scrolling is held back while it slides.
     private var watchSlider = false
     private var sliding = false
+    /// The scroll that was under way when the slider started has been ended cleanly.
+    private var slideScrollEnded = false
     /// Scrolling is being held back until every finger has lifted.
     private var scrollBlocked = false
     /// Momentum after a held-back swipe is dropped until this time.
@@ -362,6 +364,7 @@ final class ClickTap {
             // Drop the momentum scrolling that follows the lifted fingers.
             dropMomentumUntil = CFAbsoluteTimeGetCurrent() + 1.5
         }
+        if on && !sliding { slideScrollEnded = false }
         sliding = on
     }
 
@@ -610,12 +613,37 @@ final class ClickTap {
                 // While an edge-swipe slider moves (and the momentum right
                 // after it), trackpad scrolling would move the page too.
                 let momentum = event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0
-                if sliding || (momentum && CFAbsoluteTimeGetCurrent() < dropMomentumUntil) { return nil }
+                if sliding && MultitouchReader.shared.touchCount == 0 {
+                    // The fingers are gone but the end never arrived (trackpad
+                    // disconnected, say): don't keep blocking scrolling.
+                    sliding = false
+                    dropMomentumUntil = CFAbsoluteTimeGetCurrent() + 1.5
+                }
+                if sliding {
+                    // End the scroll that ran before the swipe was recognised,
+                    // instead of cutting it off mid-way.
+                    let phase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
+                    if !slideScrollEnded && (phase == 1 || phase == 2) {
+                        slideScrollEnded = true
+                        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: 4)   // ended
+                        for f in [CGEventField.scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2,
+                                  .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2] {
+                            event.setIntegerValueField(f, value: 0)
+                        }
+                        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 0)
+                        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: 0)
+                        return pass
+                    }
+                    return nil
+                }
+                if momentum && CFAbsoluteTimeGetCurrent() < dropMomentumUntil { return nil }
             }
             return (blockScroll3 || blockScroll4) ? filterScroll(event) : pass
         }
 
         if raw == CGEventType.leftMouseDown.rawValue && watchForce {
+            // A new press: a late force press from the last one no longer counts.
+            forceFired = false
             beginForceWatch()
         }
         if raw == CGEventType.leftMouseDown.rawValue && watchClicks {

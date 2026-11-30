@@ -723,7 +723,7 @@ struct GestureSettingsSections: View {
 
     var body: some View {
                 Section {
-                    if store.isOn(.cornerClicks) {
+                    if store.isOn(.cornerClicks) || cornerForceUsed {
                         CornerSettingsRow()
                     } else {
                         moduleOff("Corner clicks")
@@ -731,7 +731,7 @@ struct GestureSettingsSections: View {
                 } header: {
                     Text("Corners")
                 } footer: {
-                    Text("How much of each trackpad corner counts as a corner click. Off always clicks normally.")
+                    Text("How much of each trackpad corner counts as a corner click\(cornerForceUsed ? " or a corner force press" : ""). Off always clicks normally\(cornerForceUsed ? ", and a force press there does what Force press does" : "").")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
@@ -780,6 +780,11 @@ struct GestureSettingsSections: View {
                     Text("When macOS uses the same gesture, both react. Switch it off in Trackpad settings to leave it to TrackpadTool.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+    }
+
+    /// A corner has its own force press action (corner sizes apply to it too).
+    private var cornerForceUsed: Bool {
+        store.isOn(.forcePress) && Gesture.allCases.contains { $0.isCornerForce && store.isUsed($0) }
     }
 
     private func moduleOff(_ name: String) -> some View {

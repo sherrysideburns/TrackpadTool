@@ -49,28 +49,37 @@ enum AX {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
-    /// The normal window under the mouse pointer, and its app. nil over the
-    /// desktop, the Dock, the menu bar or TrackpadTool's own windows.
-    /// Finds the app from the window list first, so it never asks
-    /// TrackpadTool itself (which would only time out).
-    static func windowUnderPointer() -> (window: AXUIElement, pid: pid_t)? {
+    enum PointerWindow {
+        /// A normal window and its app.
+        case window(AXUIElement, pid_t)
+        /// Another app's dialog, palette or panel.
+        case notMinimizable
+        /// The desktop, the Dock, the menu bar, or TrackpadTool's own windows.
+        case nothing
+    }
+
+    /// The window under the mouse pointer. Finds the app from the window
+    /// list first, so it never asks TrackpadTool itself (which would only
+    /// time out).
+    static func windowUnderPointer() -> PointerWindow {
         guard let point = CGEvent(source: nil)?.location,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return nil }
+                as? [[String: Any]] else { return .nothing }
         // Front to back: the first normal window (layer 0) that contains the pointer.
         var owner: pid_t?
         for info in list {
             guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(point),
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t else { continue }
             owner = pid
             break
         }
-        guard let pid = owner, pid != ownPID else { return nil }
+        guard let pid = owner, pid != ownPID else { return .nothing }
         var element: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &element) == .success,
-              let hit = element else { return nil }
+              let hit = element else { return .notMinimizable }
         var value: CFTypeRef?
         let window: AXUIElement
         if string(hit, kAXRoleAttribute as String) == (kAXWindowRole as String) {
@@ -79,10 +88,10 @@ enum AX {
                   let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() {
             window = v as! AXUIElement
         } else {
-            return nil
+            return .notMinimizable
         }
-        guard isStandardWindow(window) else { return nil }
-        return (window, pid)
+        guard isStandardWindow(window) else { return .notMinimizable }
+        return .window(window, pid)
     }
 
     static func requestTrust() {
@@ -254,8 +263,12 @@ final class ActionRunner {
 
     func minimizeFrontWindow() {
         let target: (window: AXUIElement, pid: pid_t)?
-        if SettingsStore.shared.settings.minimizeUnderPointer, let hit = AX.windowUnderPointer() {
-            target = hit
+        let underPointer = SettingsStore.shared.settings.minimizeUnderPointer ? AX.windowUnderPointer() : .nothing
+        if case .window(let window, let pid) = underPointer {
+            target = (window, pid)
+        } else if case .notMinimizable = underPointer {
+            // Pointing at a dialog or palette: don't minimize some other window instead.
+            return
         } else if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID,
                   let window = WindowSnapper.focusedWindow() {
             target = (window, app.processIdentifier)
@@ -275,8 +288,11 @@ final class ActionRunner {
         var restored: [(window: AXUIElement, app: NSRunningApplication)] = []
         for app in regularApps() {
             for window in AX.windows(of: app.processIdentifier)
-            where AX.bool(window, kAXMinimizedAttribute as String) == true {
-                if app.isHidden { _ = app.unhide() }
+            where AX.isStandardWindow(window) && AX.bool(window, kAXMinimizedAttribute as String) == true {
+                if app.isHidden {
+                    _ = app.unhide()
+                    forget(pid: app.processIdentifier)
+                }
                 if AX.set(window, kAXMinimizedAttribute as String, false) { restored.append((window, app)) }
             }
         }
