@@ -15,7 +15,10 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel Macs: GitHub's Apple Silicon machines are often fully booked, and
+    # this check only needs to know the code compiles. Releases (release.yml)
+    # still build on Apple Silicon.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
