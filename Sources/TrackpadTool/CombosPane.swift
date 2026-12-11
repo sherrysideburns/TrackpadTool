@@ -139,7 +139,13 @@ private struct ComboRowView: View {
                     .padding(.vertical, 2)
                 }
                 .opacity(on ? 1 : 0.45)
-                .disabled(!on)
+                if let note = store.overrideNote(row) {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+                if on, let m = current, store.ignoredActions(m) {
+                    Label("Some of these actions are switched off in Modules (Advanced).", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
         }
         .padding(.vertical, 12)
@@ -148,18 +154,20 @@ private struct ComboRowView: View {
     private func tile(move: Move?, selected: Bool, on: Bool) -> some View {
         let explaining = on && selected && page.explained == row
         return MoveTile(name: move?.name ?? "Custom",
-                        summary: move?.summary ?? "changed in Advanced",
+                        summary: move?.summary ?? "your own setup",
                         symbol: move?.symbol ?? "slider.horizontal.3",
                         selected: selected, explaining: explaining,
                         onTap: {
-                            if selected {
-                                page.explained = page.explained == row ? nil : row
+                            if selected && on {
+                                // Open only: a click outside closes it.
+                                if page.explained != row { page.explained = row }
                             } else if let m = move {
+                                // Also switches an off row on.
                                 page.explained = nil
                                 store.applyMove(m)
                             }
                         },
-                        onInfo: { page.explained = row })
+                        onInfo: { if page.explained != row { page.explained = row } })
         .popover(isPresented: Binding(
             get: { explaining },
             set: { open in if !open && page.explained == row { page.explained = nil } }
@@ -226,7 +234,7 @@ private struct MoveExplanation: View {
             Text(row.title).font(.caption).foregroundStyle(.secondary)
             TrackpadPicture(kind: row.kind)
                 .frame(maxWidth: .infinity)
-            Text(move?.why ?? "These gestures were changed by hand. Pick a tile to use a ready-made move again.")
+            Text(move?.why ?? "Your own setup. Pick a tile to use a ready-made move instead.")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 5) {
@@ -246,9 +254,17 @@ private struct MoveExplanation: View {
     }
 
     private func actionTitle(_ g: Gesture) -> String {
-        let kind = move?.action(for: g) ?? (store.settings.bindings[g.key]?.kind ?? .macDefault)
-        if kind == .macDefault { return "What macOS does" }
-        return kind.title.replacingOccurrences(of: "…", with: "")
+        if let m = move {
+            let kind = m.action(for: g)
+            return kind == .macDefault ? "What macOS does" : kind.title.replacingOccurrences(of: "…", with: "")
+        }
+        let config = store.settings.bindings[g.key] ?? .macDefault
+        switch config.kind {
+        case .macDefault: return "What macOS does"
+        case .keyboardShortcut: return config.shortcut.map { "Shortcut \($0.display)" } ?? "Keyboard shortcut"
+        case .openApp: return "Open " + (config.resolvedAppURL?.deletingPathExtension().lastPathComponent ?? "an app")
+        default: return config.kind.title.replacingOccurrences(of: "…", with: "")
+        }
     }
 }
 

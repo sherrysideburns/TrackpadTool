@@ -868,6 +868,9 @@ struct Settings: Codable, Equatable {
     /// The move last chosen per combo row (row → move id), so switching a
     /// row off and on again brings the same tile back.
     var comboChoices: [String: String] = [:]
+    /// A row's own setup (row → gesture key → action), kept while the row is
+    /// switched off so switching it on brings it back.
+    var comboCustom: [String: [String: ActionConfig]] = [:]
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -961,6 +964,7 @@ struct Settings: Codable, Equatable {
         minimizeUnderPointer = (try? c.decodeIfPresent(Bool.self, forKey: .minimizeUnderPointer)) ?? false
         sliderSpeed = (try? c.decodeIfPresent(SliderSpeed.self, forKey: .sliderSpeed)) ?? .normal
         comboChoices = (try? c.decodeIfPresent([String: String].self, forKey: .comboChoices)) ?? [:]
+        comboCustom = (try? c.decodeIfPresent([String: [String: ActionConfig]].self, forKey: .comboCustom)) ?? [:]
     }
 }
 

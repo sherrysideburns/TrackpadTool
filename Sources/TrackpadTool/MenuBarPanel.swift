@@ -223,7 +223,10 @@ private struct MenuGestureRow: View {
                     .controlSize(.small)
             }
             if needsSetup(config) {
-                Button("Finish setting this up in Settings") { openSettings() }
+                Button("Finish setting this up in Settings") {
+                    NavigationModel.shared.pane = .gestures
+                    openSettings()
+                }
                     .buttonStyle(.link)
                     .font(.system(size: 11))
                     .padding(.leading, 26)

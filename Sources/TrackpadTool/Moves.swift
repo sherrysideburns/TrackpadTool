@@ -155,6 +155,9 @@ enum MoveCatalog {
             m("overview", "Overview", "everything at a glance", "rectangle.3.group", .spaces,
               "See all your windows and desktops in one go.",
               up: .missionControl, down: .showDesktop, left: .previousSpace, right: .nextSpace),
+            m("stage", "Stage Manager", "switch stages", "squares.leading.rectangle", .stageManager,
+              "Flip between your Stage Manager stages and show or hide the strip.",
+              up: .toggleStageManager, down: .toggleStageStrip, left: .stageSwitcher, right: .stageSwitcher),
         ]
     }
 
@@ -210,8 +213,33 @@ enum MoveCatalog {
 extension SettingsStore {
     /// A row is on when TrackpadTool handles any of its gestures.
     func comboRowIsOn(_ row: MoveRow) -> Bool {
-        guard isOn(row.module) else { return false }
-        return row.gestures.contains { (settings.bindings[$0.key]?.kind ?? .macDefault) != .macDefault }
+        isOn(row.module) && hasBindings(row)
+    }
+
+    /// The row has actions set in the normal setup (whether or not its
+    /// module is on).
+    private func hasBindings(_ row: MoveRow) -> Bool {
+        row.gestures.contains { (settings.bindings[$0.key]?.kind ?? .macDefault) != .macDefault }
+    }
+
+    /// A note when these gestures do something else in some apps or with
+    /// Stage Manager on, so "off" or a tile doesn't tell the whole story.
+    func overrideNote(_ row: MoveRow) -> String? {
+        var parts: [String] = []
+        if isOn(.perAppGestures) {
+            let apps = settings.apps.values.filter { p in row.gestures.contains { p.bindings[$0.key] != nil } }.count
+            if apps > 0 { parts.append("different in \(apps) app\(apps == 1 ? "" : "s")") }
+        }
+        if stageSetEnabled && row.gestures.contains(where: { settings.stageBindings[$0.key] != nil }) {
+            parts.append("different while Stage Manager is on")
+        }
+        guard !parts.isEmpty else { return nil }
+        return "Set up in Advanced: " + parts.joined(separator: ", ") + "."
+    }
+
+    /// Actions of the chosen tile that a switched-off module ignores.
+    func ignoredActions(_ move: Move) -> Bool {
+        move.actions.values.contains { k in k.module.map { !isOn($0) } ?? false }
     }
 
     /// The tile that matches the row exactly; nil when the row is off or
@@ -241,17 +269,34 @@ extension SettingsStore {
         Log.breadcrumb("Combo: \(move.row.title) → \(move.name)")
     }
 
-    /// Switches a row on (with its last tile, or the first) or off (macOS).
+    /// Switches a row on (its own setup, its last tile, or the first) or
+    /// off (macOS). A row's own setup is kept while it's off.
     func setComboRow(_ row: MoveRow, on: Bool) {
+        var s = settings
         if on {
-            guard let move = rememberedMove(row) ?? MoveCatalog.moves(for: row).first else { return }
-            applyMove(move)
+            if !s.isOn(row.module) && hasBindings(row) {
+                // Its gestures were only paused by the module: just resume them.
+                s.modules[row.module.rawValue] = true
+            } else if let saved = s.comboCustom[row.rawValue], !saved.isEmpty {
+                for (key, config) in saved { s.bindings[key] = config }
+                s.modules[row.module.rawValue] = true
+                for config in saved.values { if let m = config.kind.module { s.modules[m.rawValue] = true } }
+                s.comboCustom[row.rawValue] = nil
+            } else if let move = rememberedMove(row) ?? MoveCatalog.moves(for: row).first {
+                Self.write(move, into: &s)
+            }
+            Log.breadcrumb("Combo: \(row.title) on")
         } else {
-            var s = settings
+            if currentMove(row) == nil {
+                // A setup of your own: keep it for when the row comes back on.
+                var saved: [String: ActionConfig] = [:]
+                for g in row.gestures { if let c = s.bindings[g.key] { saved[g.key] = c } }
+                s.comboCustom[row.rawValue] = saved
+            }
             for g in row.gestures { s.bindings[g.key] = nil }
-            settings = s
             Log.breadcrumb("Combo: \(row.title) off")
         }
+        settings = s
     }
 
     /// Replaces every row with a ready-made combo.
@@ -263,14 +308,18 @@ extension SettingsStore {
             } else {
                 for g in row.gestures { s.bindings[g.key] = nil }
             }
+            s.comboCustom[row.rawValue] = nil
         }
         settings = s
         Log.breadcrumb("Combo loaded: \(combo.name)")
     }
 
-    /// Rows that were changed by hand and would be overwritten.
+    /// Rows set up by hand (even while paused by their module) that a
+    /// ready combo would overwrite.
     var customComboRows: [MoveRow] {
-        MoveRow.allCases.filter { comboRowIsOn($0) && currentMove($0) == nil }
+        MoveRow.allCases.filter { row in
+            hasBindings(row) && !MoveCatalog.moves(for: row).contains { matches($0) }
+        }
     }
 
     private static func write(_ move: Move, into s: inout Settings) {
@@ -283,8 +332,9 @@ extension SettingsStore {
             if let m = kind.module { s.modules[m.rawValue] = true }
         }
         if row == .corners {
-            // A corner set to Off would never click: give it the usual size.
-            for c in Corner.allCases where s.cornerSize(c) == .off {
+            // A corner the move uses but that's set to Off would never
+            // click: give it the usual size.
+            for c in Corner.allCases where s.cornerSize(c) == .off && move.action(for: c.gesture) != .macDefault {
                 s.cornerSizes[c.rawValue] = .medium
             }
         }

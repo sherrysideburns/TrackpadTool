@@ -128,7 +128,8 @@ struct SettingsView: View {
         NavigationSplitView {
             List(selection: $nav.pane) {
                 Section {
-                    ForEach(Pane.allCases.filter { !$0.isAdvanced && listed($0) }) { p in
+                    // Combo files stay listed while a file being opened shows there.
+                    ForEach(Pane.allCases.filter { (!$0.isAdvanced || (!store.settings.advancedMode && $0 == .profiles && nav.pane == .profiles)) && listed($0) }) { p in
                         Label(p.title, systemImage: p.symbol).tag(p)
                     }
                 }
@@ -155,6 +156,10 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 820, minHeight: 640)
+        .onChange(of: store.settings.advancedMode) { advanced in
+            // Leaving Advanced mode: don't stay on a page the sidebar no longer lists.
+            if !advanced, let p = nav.pane, p.isAdvanced, p != .profiles { nav.pane = .combos }
+        }
     }
 }
 
