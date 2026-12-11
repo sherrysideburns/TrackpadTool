@@ -16,11 +16,11 @@ struct ShortcutsPane: View {
     var body: some View {
         VStack(spacing: 0) {
             PaneHeader(title: "Shortcuts",
-                       subtitle: "Press a key combination in any app to run an action, like Rectangle.")
+                       subtitle: "Press a key combination in any app to run an action.")
             Form {
                 Section {
                     if store.settings.keyShortcuts.isEmpty {
-                        Text("No shortcuts yet. Add one, or start with Rectangle’s window shortcuts.")
+                        Text("No shortcuts yet. Add one, or start with the standard window shortcuts.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     ForEach($store.settings.keyShortcuts) { $binding in
@@ -31,12 +31,12 @@ struct ShortcutsPane: View {
                             store.settings.keyShortcuts.append(KeyBinding())
                         }
                         Spacer()
-                        Button("Add Rectangle’s window shortcuts") { addRectangleShortcuts() }
+                        Button("Add standard window shortcuts") { addRectangleShortcuts() }
                     }
                 } header: {
                     Text("Keyboard shortcuts")
                 } footer: {
-                    Text("Shortcuts work everywhere while gestures are on. A shortcut another app already uses (Rectangle, for example) can’t be taken: quit that app or pick another combination.")
+                    Text("Shortcuts work everywhere while gestures are on and Advanced mode is on. A shortcut another app already uses can’t be taken: quit that app or pick another combination.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 

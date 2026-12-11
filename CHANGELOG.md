@@ -6,8 +6,9 @@ From 0.1.0, the first public release, versions follow [semantic versioning](http
 ## 0.3.0 — 2026-12-11
 
 - **Combos:** a new main page. Pick what your trackpad does with tiles: one row per kind of gesture (three-finger swipes, four-finger swipes, three-finger click, four-finger click, corner clicks), one tile per row. Each row has its own switch; off leaves those gestures to macOS. Click ⓘ on a chosen tile to see what each gesture does. Load a ready combo in one click. (Tile and combo names are placeholders for now.)
+- **Menu bar dropdown:** shows your combo (a switch and a tile per row, and ready combos). In Advanced mode it shows every gesture with its action, as before.
 - **Settings:** corner sizes, force press and clashes with macOS have their own page.
-- **Advanced mode:** the pages to set every gesture, action and shortcut yourself, Modules, Stage Manager and combo files now sit under their own Advanced heading in the sidebar, and only show in Advanced mode. Everything you set up before keeps working; changed rows show as "Custom" on the Combos page.
+- **Advanced mode:** the pages to set every gesture, action and shortcut yourself, Modules, Stage Manager and combo files now sit under their own Advanced heading in the sidebar, and only show in Advanced mode. Everything you set up before keeps working; changed rows show as "Custom" on the Combos page. Keyboard shortcuts now only work while Advanced mode is on.
 - **Actions page** (Advanced mode): a new page lists every action with what it does and where you use it (also per app and with Stage Manager on). Attach an action to a gesture from there, take it off again, and change its options.
 - **Volume slider:** a new Media action for an up or down swipe (three or four fingers, or from the top or bottom edge). Swipe, keep your fingers down and the volume follows them until you lift them, with its own volume bubble. Choose how fast it slides.
 - **Force press in the corners** (Advanced mode): each corner of the trackpad can have its own force press action. A corner left on "Same as Force press" does what Force press does.

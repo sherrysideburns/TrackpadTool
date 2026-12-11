@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The dropdown under the menu bar icon: every gesture with its action,
-/// changeable right there.
+/// The dropdown under the menu bar icon: your combo (or, in Advanced mode,
+/// every gesture with its action), changeable right there.
 struct MenuBarPanel: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject var status: StatusWatcher
@@ -46,42 +46,48 @@ struct MenuBarPanel: View {
                 .background(Color.orange.opacity(0.12))
                 Divider()
             }
-            if store.stageSetEnabled {
-                Picker("", selection: $ui.stage) {
-                    Text("Normal").tag(false)
-                    Text("Stage Manager").tag(true)
+            if store.settings.advancedMode {
+                // Advanced: every gesture with its own action, as before.
+                if store.stageSetEnabled {
+                    Picker("", selection: $ui.stage) {
+                        Text("Normal").tag(false)
+                        Text("Stage Manager").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let note = note {
-                        Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let note = note {
+                            Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                        if visibleGroups.isEmpty {
+                            Text("No gestures set up yet. Show all gestures to pick one.")
+                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 12)
+                        }
+                        ForEach(visibleGroups) { entry in
+                            section(entry.group, entry.gestures)
+                        }
+                        Button(ui.showAll ? "Show only gestures in use" : "Show all gestures (\(hiddenCount) more)") {
+                            ui.showAll.toggle()
+                        }
+                        .buttonStyle(.link)
+                        .font(.system(size: 11.5))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .opacity(hiddenCount == 0 && !ui.showAll ? 0 : 1)
                     }
-                    if visibleGroups.isEmpty {
-                        Text("No gestures set up yet. Show all gestures to pick one.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 12)
-                    }
-                    ForEach(visibleGroups) { entry in
-                        section(entry.group, entry.gestures)
-                    }
-                    Button(ui.showAll ? "Show only gestures in use" : "Show all gestures (\(hiddenCount) more)") {
-                        ui.showAll.toggle()
-                    }
-                    .buttonStyle(.link)
-                    .font(.system(size: 11.5))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .opacity(hiddenCount == 0 && !ui.showAll ? 0 : 1)
+                    .padding(14)
                 }
-                .padding(14)
+                .frame(height: listHeight)
+                .opacity(store.settings.enabled ? 1 : 0.45)
+            } else {
+                comboList
+                    .opacity(store.settings.enabled ? 1 : 0.45)
             }
-            .frame(height: listHeight)
-            .opacity(store.settings.enabled ? 1 : 0.45)
             Divider()
             HStack {
                 Button {
@@ -106,6 +112,32 @@ struct MenuBarPanel: View {
             .padding(.vertical, 10)
         }
         .frame(width: 370)
+    }
+
+    /// Without Advanced mode: the combo, one row per kind of gesture.
+    private var comboList: some View {
+        let combos = MoveCatalog.combos
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Your combo").font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Menu("Load a combo") {
+                    ForEach(combos) { combo in
+                        Button(combo.name) {
+                            store.applyCombo(combo)
+                            GlassHUD.shared.show(symbol: "square.grid.3x2", text: "Combo “\(combo.name)” loaded")
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .controlSize(.small)
+            }
+            ForEach(MoveRow.allCases) { row in
+                MenuComboRow(row: row)
+            }
+        }
+        .padding(14)
     }
 
     private var header: some View {
@@ -246,5 +278,46 @@ private struct MenuGestureRow: View {
 
     private func needsSetup(_ c: ActionConfig) -> Bool {
         (c.kind == .keyboardShortcut && c.shortcut == nil) || (c.kind == .openApp && c.appPath == nil && c.appID == nil)
+    }
+}
+
+/// A combo row in the dropdown: its switch, its name and the chosen tile.
+private struct MenuComboRow: View {
+    @EnvironmentObject var store: SettingsStore
+    let row: MoveRow
+
+    var body: some View {
+        let on = store.comboRowIsOn(row)
+        let current = store.currentMove(row)
+        let chosen = on ? current : store.rememberedMove(row)
+        // Built before the menu, not inside it.
+        let moves = MoveCatalog.moves(for: row)
+        let label = on ? (current?.name ?? "Custom") : "Off"
+        HStack(spacing: 10) {
+            Toggle(row.title, isOn: Binding(
+                get: { on },
+                set: { store.setComboRow(row, on: $0) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            Image(systemName: row.symbol)
+                .frame(width: 18)
+                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+            Text(row.title)
+                .font(.system(size: 12))
+                .foregroundStyle(on ? Color.primary : Color.secondary)
+            Spacer()
+            Menu {
+                ForEach(moves) { move in
+                    Button((move.id == chosen?.id ? "✓ " : "") + move.name) { store.applyMove(move) }
+                }
+            } label: {
+                Text(label).font(.system(size: 12))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .controlSize(.small)
+        }
     }
 }

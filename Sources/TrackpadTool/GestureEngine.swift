@@ -77,7 +77,9 @@ final class GestureEngine {
     /// Call whenever settings change.
     func reconfigure() {
         tapState.update(settings: store.settings)
-        HotKeyCenter.shared.update(store.settings.keyShortcuts, enabled: store.settings.enabled)
+        // Keyboard shortcuts are an Advanced feature: off with Advanced mode.
+        HotKeyCenter.shared.update(store.settings.keyShortcuts,
+                                   enabled: store.settings.enabled && store.settings.advancedMode)
         var needsTouch = false, needsClicks = false, needsForce = false
         var swipes3 = false, swipes4 = false
         if store.settings.enabled {
