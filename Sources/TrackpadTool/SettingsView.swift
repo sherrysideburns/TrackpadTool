@@ -4,26 +4,29 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 enum Pane: String, CaseIterable, Identifiable {
-    case gestures, actions, shortcuts, gestureSettings, modules, stageManager, profiles, permissions, general
+    case combos, gestureSettings, general
+    case gestures, actions, shortcuts, modules, stageManager, profiles, permissions
 
     var id: Self { self }
 
     var title: String {
         switch self {
+        case .combos: return "Combos"
         case .gestures: return "Gestures"
         case .actions: return "Actions"
         case .shortcuts: return "Shortcuts"
-        case .gestureSettings: return "Gesture settings"
+        case .gestureSettings: return "Settings"
         case .modules: return "Modules"
         case .permissions: return "Permissions"
         case .general: return "General"
-        case .profiles: return "Combos"
+        case .profiles: return "Combo files"
         case .stageManager: return "Stage Manager"
         }
     }
 
     var symbol: String {
         switch self {
+        case .combos: return "square.grid.3x2"
         case .gestures: return "hand.point.up.left"
         case .actions: return "bolt"
         case .shortcuts: return "command"
@@ -33,6 +36,17 @@ enum Pane: String, CaseIterable, Identifiable {
         case .general: return "gearshape"
         case .profiles: return "square.stack.3d.down.right"
         case .stageManager: return "squares.leading.rectangle"
+        }
+    }
+}
+
+extension Pane {
+    /// Only listed (under its own heading) in Advanced mode: the "backend"
+    /// that the Combos page writes to.
+    var isAdvanced: Bool {
+        switch self {
+        case .gestures, .actions, .shortcuts, .modules, .stageManager, .profiles: return true
+        case .combos, .gestureSettings, .general, .permissions: return false
         }
     }
 }
@@ -80,7 +94,7 @@ final class StatusWatcher: ObservableObject {
 /// and this builds with the Command Line Tools.)
 final class NavigationModel: ObservableObject {
     static let shared = NavigationModel()
-    @Published var pane: Pane? = .gestures {
+    @Published var pane: Pane? = .combos {
         didSet { if pane != oldValue { Log.breadcrumb("Settings page: \(pane?.title ?? "none")") } }
     }
     /// Bundle identifier of the app being edited; nil = all apps.
@@ -92,37 +106,75 @@ struct SettingsView: View {
     @ObservedObject private var status = StatusWatcher.shared
     @ObservedObject private var nav = NavigationModel.shared
 
-    /// Gesture settings and Permissions are part of General; Shortcuts and
-    /// Stage Manager only show in Advanced mode.
-    private func showsInSidebar(_ p: Pane) -> Bool {
+    /// Permissions are part of General; Stage Manager only shows while its
+    /// module is on.
+    private func listed(_ p: Pane) -> Bool {
         switch p {
-        case .gestureSettings, .permissions: return false
-        case .shortcuts: return store.settings.advancedMode
-        case .stageManager: return store.isOn(.stageManager) && store.settings.advancedMode
+        case .permissions: return false
+        case .stageManager: return store.isOn(.stageManager)
         default: return true
         }
     }
 
+    /// The page to show: an Advanced page falls back to Combos when Advanced
+    /// mode is off (a combo file being opened still shows its page).
+    private var shownPane: Pane {
+        let p = nav.pane ?? .combos
+        if p.isAdvanced && p != .profiles && !store.settings.advancedMode { return .combos }
+        return p
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(Pane.allCases.filter(showsInSidebar), selection: $nav.pane) { p in
-                Label(p.title, systemImage: p.symbol).tag(p)
+            List(selection: $nav.pane) {
+                Section {
+                    ForEach(Pane.allCases.filter { !$0.isAdvanced && listed($0) }) { p in
+                        Label(p.title, systemImage: p.symbol).tag(p)
+                    }
+                }
+                if store.settings.advancedMode {
+                    Section("Advanced") {
+                        ForEach(Pane.allCases.filter { $0.isAdvanced && listed($0) }) { p in
+                            Label(p.title, systemImage: p.symbol).tag(p)
+                        }
+                    }
+                }
             }
             .navigationSplitViewColumnWidth(190)
         } detail: {
-            switch nav.pane ?? .gestures {
+            switch shownPane {
+            case .combos: CombosPane(status: status, nav: nav)
+            case .gestureSettings: SettingsPane(nav: nav)
+            case .general, .permissions: GeneralPane(status: status, nav: nav)
             case .gestures: GesturesPane(status: status, nav: nav)
             case .actions: ActionsPane(nav: nav)
-            case .shortcuts:
-                if store.settings.advancedMode { ShortcutsPane() } else { GeneralPane(status: status, nav: nav) }
+            case .shortcuts: ShortcutsPane()
             case .modules: ModulesPane(status: status)
-            // Gesture settings and permissions now live on the General page.
-            case .general, .gestureSettings, .permissions: GeneralPane(status: status, nav: nav)
             case .profiles: ProfilesPane()
             case .stageManager: StageManagerPane(status: status, nav: nav)
             }
         }
         .frame(minWidth: 820, minHeight: 640)
+    }
+}
+
+/// Fine-tuning that combos rely on: corner sizes, force press, clashes.
+struct SettingsPane: View {
+    @ObservedObject var nav: NavigationModel
+    @StateObject private var conflicts = ConflictChecker()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PaneHeader(title: "Settings", subtitle: "Fine-tune how your trackpad responds.")
+            Form {
+                GestureSettingsSections(nav: nav, conflicts: conflicts)
+            }
+            .formStyle(.grouped)
+        }
+        .onAppear { conflicts.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            conflicts.refresh()
+        }
     }
 }
 
@@ -195,7 +247,7 @@ struct GesturesPane: View {
                             Text("\(issues.count) gesture\(issues.count == 1 ? " clashes" : "s clash") with macOS")
                                 .font(.callout)
                             Spacer()
-                            Button("Show") { nav.pane = .general }
+                            Button("Show") { nav.pane = .gestureSettings }
                         }
                     }
                 }
@@ -636,14 +688,14 @@ struct GeneralPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: "General", subtitle: "App behavior, gesture fine-tuning and permissions.")
+            PaneHeader(title: "General", subtitle: "App behavior, permissions and help.")
             Form {
                 Section {
                     Toggle("Gestures on", isOn: $store.settings.enabled)
                     Toggle(isOn: $store.settings.advancedMode) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Advanced mode")
-                            Text("Shows every action and module, per-app gestures, shortcuts and open-app actions. Off keeps the lists short; anything you already set up keeps working.")
+                            Text("Adds pages to set every gesture, action and shortcut yourself, per app too, and to import or export combo files. Your combo keeps working either way.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -656,7 +708,6 @@ struct GeneralPane: View {
                         Text(error).font(.caption).foregroundStyle(.red)
                     }
                 }
-                GestureSettingsSections(nav: nav, conflicts: conflicts)
                 PermissionsSections(status: status)
                 Section {
                     Button("Restore the default setup") { store.resetToDefaults() }
@@ -723,11 +774,7 @@ struct GestureSettingsSections: View {
 
     var body: some View {
                 Section {
-                    if store.isOn(.cornerClicks) || cornerForceUsed {
-                        CornerSettingsRow()
-                    } else {
-                        moduleOff("Corner clicks")
-                    }
+                    CornerSettingsRow()
                 } header: {
                     Text("Corners")
                 } footer: {

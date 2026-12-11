@@ -10,7 +10,7 @@ struct ProfilesPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: "Combos",
+            PaneHeader(title: "Combo files",
                        subtitle: "Gesture setups, whole or in parts. Save your own, mix them, share them.")
             HStack(spacing: 8) {
                 Button("Save as combo…") { ui.compose(.save) }

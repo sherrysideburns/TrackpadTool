@@ -3,9 +3,12 @@
 All notable changes to TrackpadTool, newest first.
 From 0.1.0, the first public release, versions follow [semantic versioning](https://semver.org): 0.1.1 is a fix, 0.2.0 adds features.
 
-## 0.2.0 — 2026-11-30
+## 0.3.0 — 2026-12-11
 
-- **Actions page:** a new page in Settings lists every action with what it does and where you use it (also per app and with Stage Manager on). Attach an action to a gesture from there, take it off again, and change its options.
+- **Combos:** a new main page. Pick what your trackpad does with tiles: one row per kind of gesture (three-finger swipes, four-finger swipes, three-finger click, four-finger click, corner clicks), one tile per row. Each row has its own switch; off leaves those gestures to macOS. Click ⓘ on a chosen tile to see what each gesture does. Load a ready combo in one click. (Tile and combo names are placeholders for now.)
+- **Settings:** corner sizes, force press and clashes with macOS have their own page.
+- **Advanced mode:** the pages to set every gesture, action and shortcut yourself, Modules, Stage Manager and combo files now sit under their own Advanced heading in the sidebar, and only show in Advanced mode. Everything you set up before keeps working; changed rows show as "Custom" on the Combos page.
+- **Actions page** (Advanced mode): a new page lists every action with what it does and where you use it (also per app and with Stage Manager on). Attach an action to a gesture from there, take it off again, and change its options.
 - **Volume slider:** a new Media action for an up or down swipe (three or four fingers, or from the top or bottom edge). Swipe, keep your fingers down and the volume follows them until you lift them, with its own volume bubble. Choose how fast it slides.
 - **Force press in the corners** (Advanced mode): each corner of the trackpad can have its own force press action. A corner left on "Same as Force press" does what Force press does.
 - **Minimize the window under the pointer:** a new option for Minimize window, so it minimizes the window you point at instead of the front one. Off at first.

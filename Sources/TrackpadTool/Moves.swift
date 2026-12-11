@@ -1,0 +1,293 @@
+import AppKit
+
+// MARK: - Combo rows, moves and combos
+//
+// The Combos screen is the friendly front of the app: a *combo* is what
+// the trackpad does as a whole, made of one *move* (a tile) per row. A row
+// is a kind of gesture (three-finger swipes, a four-finger click, the
+// corners…). Choosing a tile simply writes the gesture bindings that the
+// Gestures page (Advanced) edits, so both always agree.
+
+/// A kind of gesture that holds one move.
+enum MoveRow: String, CaseIterable, Identifiable {
+    case threeSwipes, fourSwipes, threeClick, fourClick, corners
+
+    var id: String { rawValue }
+
+    enum Kind { case swipe, click, corner }
+
+    var kind: Kind {
+        switch self {
+        case .threeSwipes, .fourSwipes: return .swipe
+        case .threeClick, .fourClick: return .click
+        case .corners: return .corner
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .threeSwipes: return "Three-finger swipes"
+        case .fourSwipes: return "Four-finger swipes"
+        case .threeClick: return "Three-finger click"
+        case .fourClick: return "Four-finger click"
+        case .corners: return "Corner clicks"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .threeSwipes: return "3.circle"
+        case .fourSwipes: return "4.circle"
+        case .threeClick: return "hand.tap"
+        case .fourClick: return "hand.tap.fill"
+        case .corners: return "square.dashed"
+        }
+    }
+
+    /// The gestures this row sets, in the order they're explained.
+    var gestures: [Gesture] {
+        switch self {
+        case .threeSwipes: return [.threeSwipeUp, .threeSwipeDown, .threeSwipeLeft, .threeSwipeRight]
+        case .fourSwipes: return [.fourSwipeUp, .fourSwipeDown, .fourSwipeLeft, .fourSwipeRight]
+        case .threeClick: return [.threeClick]
+        case .fourClick: return [.fourClick]
+        case .corners: return [.cornerTopLeft, .cornerTopRight, .cornerBottomLeft, .cornerBottomRight]
+        }
+    }
+
+    /// The module that has to be on for these gestures to be read.
+    var module: ModuleID {
+        switch self {
+        case .threeSwipes, .threeClick: return .threeFingers
+        case .fourSwipes, .fourClick: return .fourFingers
+        case .corners: return .cornerClicks
+        }
+    }
+
+    /// How a gesture of this row is named in an explanation.
+    func direction(_ g: Gesture) -> String {
+        switch g {
+        case .threeSwipeUp, .fourSwipeUp: return "↑ Up"
+        case .threeSwipeDown, .fourSwipeDown: return "↓ Down"
+        case .threeSwipeLeft, .fourSwipeLeft: return "← Left"
+        case .threeSwipeRight, .fourSwipeRight: return "→ Right"
+        case .threeClick, .fourClick: return "Click"
+        case .cornerTopLeft: return "Top left"
+        case .cornerTopRight: return "Top right"
+        case .cornerBottomLeft: return "Bottom left"
+        case .cornerBottomRight: return "Bottom right"
+        default: return g.title
+        }
+    }
+}
+
+/// A tile: a ready-made set of actions for one row. Names are placeholders
+/// until 1.0.
+struct Move: Identifiable {
+    let id: String
+    let row: MoveRow
+    let name: String
+    /// A few words under the name on the tile.
+    let summary: String
+    let symbol: String
+    let category: ActionCategory
+    /// One sentence: why you'd want this.
+    let why: String
+    /// What each gesture of the row does; a gesture left out is macOS's.
+    let actions: [Gesture: ActionKind]
+
+    func action(for g: Gesture) -> ActionKind { actions[g] ?? .macDefault }
+}
+
+/// A ready-made combo: per row the move to use, or nil for "off".
+struct ReadyCombo: Identifiable {
+    let id: String
+    let name: String
+    let moves: [MoveRow: String]
+}
+
+enum MoveCatalog {
+    /// Every move, in the order the tiles are shown.
+    static let all: [Move] = swipeMoves(.threeSwipes) + swipeMoves(.fourSwipes)
+        + clickMoves(.threeClick) + clickMoves(.fourClick) + cornerMoves
+
+    static func moves(for row: MoveRow) -> [Move] { all.filter { $0.row == row } }
+
+    static func move(_ id: String) -> Move? { all.first { $0.id == id } }
+
+    /// Placeholder combos; real names come before 1.0.
+    static let combos: [ReadyCombo] = [
+        ReadyCombo(id: "chill", name: "Chill", moves: [
+            .threeSwipes: "threeSwipes.windows", .threeClick: "threeClick.middle", .corners: "corners.media"]),
+        ReadyCombo(id: "work", name: "Work", moves: [
+            .threeSwipes: "threeSwipes.minimize", .fourSwipes: "fourSwipes.snapping",
+            .threeClick: "threeClick.middle", .fourClick: "fourClick.desktop"]),
+        ReadyCombo(id: "music", name: "Music", moves: [
+            .threeSwipes: "threeSwipes.media", .threeClick: "threeClick.playPause", .corners: "corners.media"]),
+    ]
+
+    // MARK: Definitions
+
+    private static func swipeMoves(_ row: MoveRow) -> [Move] {
+        let g = row.gestures   // up, down, left, right
+        func m(_ key: String, _ name: String, _ summary: String, _ symbol: String, _ category: ActionCategory,
+               _ why: String, up: ActionKind, down: ActionKind, left: ActionKind, right: ActionKind) -> Move {
+            Move(id: "\(row.rawValue).\(key)", row: row, name: name, summary: summary, symbol: symbol,
+                 category: category, why: why,
+                 actions: [g[0]: up, g[1]: down, g[2]: left, g[3]: right])
+        }
+        return [
+            m("windows", "Windows", "hide, restore, switch", "macwindow.on.rectangle", .windows,
+              "Clear your screen in one move and get everything back.",
+              up: .restoreHiddenApps, down: .hideAllApps, left: .windowSwitcher, right: .windowSwitcher),
+            m("minimize", "Minimize", "one window at a time", "minus.rectangle", .windows,
+              "Tidy away one window instead of everything.",
+              up: .restoreMinimizedWindow, down: .minimizeWindow, left: .windowSwitcher, right: .windowSwitcher),
+            m("snapping", "Snapping", "halves, maximize", "rectangle.split.2x1", .snapping,
+              "Put two windows side by side without dragging.",
+              up: .toggleMaximizeWindow, down: .minimizeWindow, left: .snapLeft, right: .snapRight),
+            m("media", "Media", "volume, tracks", "music.note", .media,
+              "Control your music without leaving what you're doing.",
+              up: .volumeSlider, down: .volumeSlider, left: .previousTrack, right: .nextTrack),
+            m("tabs", "Tabs", "browse your tabs", "square.on.square", .tabs,
+              "Flip through your tabs and open or close them.",
+              up: .newTab, down: .closeTab, left: .previousTab, right: .nextTab),
+            m("overview", "Overview", "everything at a glance", "rectangle.3.group", .spaces,
+              "See all your windows and desktops in one go.",
+              up: .missionControl, down: .showDesktop, left: .previousSpace, right: .nextSpace),
+        ]
+    }
+
+    private static func clickMoves(_ row: MoveRow) -> [Move] {
+        let g = row.gestures[0]
+        func m(_ key: String, _ name: String, _ summary: String, _ symbol: String, _ category: ActionCategory,
+               _ why: String, _ action: ActionKind) -> Move {
+            Move(id: "\(row.rawValue).\(key)", row: row, name: name, summary: summary, symbol: symbol,
+                 category: category, why: why, actions: [g: action])
+        }
+        return [
+            m("middle", "Middle click", "links in a new tab", "computermouse", .other,
+              "Open links in a new tab and close tabs with one click.", .middleClick),
+            m("playPause", "Play or pause", "music", "playpause", .media,
+              "Pause your music in one tap.", .playPause),
+            m("hideAll", "Hide all apps", "see the desktop", "eye.slash", .windows,
+              "Get every app out of the way at once.", .hideAllApps),
+            m("mute", "Mute", "sound on or off", "speaker.slash", .media,
+              "Silence your Mac instantly.", .mute),
+            m("desktop", "Show desktop", "windows aside", "menubar.dock.rectangle", .spaces,
+              "Push all windows aside to reach your desktop.", .showDesktop),
+            m("missionControl", "Mission Control", "all windows", "rectangle.3.group", .spaces,
+              "See all your open windows side by side.", .missionControl),
+        ]
+    }
+
+    private static let cornerMoves: [Move] = {
+        let row = MoveRow.corners
+        func m(_ key: String, _ name: String, _ summary: String, _ symbol: String, _ category: ActionCategory,
+               _ why: String, topLeft: ActionKind, topRight: ActionKind,
+               bottomLeft: ActionKind, bottomRight: ActionKind) -> Move {
+            Move(id: "\(row.rawValue).\(key)", row: row, name: name, summary: summary, symbol: symbol,
+                 category: category, why: why,
+                 actions: [.cornerTopLeft: topLeft, .cornerTopRight: topRight,
+                           .cornerBottomLeft: bottomLeft, .cornerBottomRight: bottomRight])
+        }
+        return [
+            m("media", "Media", "play, next, volume", "music.note", .media,
+              "Music buttons in the corners of your trackpad.",
+              topLeft: .volumeDown, topRight: .volumeUp, bottomLeft: .playPause, bottomRight: .nextTrack),
+            m("snapping", "Snapping", "window to a corner", "rectangle.split.2x2", .snapping,
+              "Send the front window to that corner of the screen.",
+              topLeft: .snapTopLeft, topRight: .snapTopRight, bottomLeft: .snapBottomLeft, bottomRight: .snapBottomRight),
+            m("overview", "Overview", "desktop, Mission Control", "rectangle.3.group", .spaces,
+              "Your overviews one corner away.",
+              topLeft: .missionControl, topRight: .showDesktop, bottomLeft: .appExpose, bottomRight: .hideAllApps),
+        ]
+    }()
+}
+
+// MARK: - Reading and writing combos
+
+extension SettingsStore {
+    /// A row is on when TrackpadTool handles any of its gestures.
+    func comboRowIsOn(_ row: MoveRow) -> Bool {
+        guard isOn(row.module) else { return false }
+        return row.gestures.contains { (settings.bindings[$0.key]?.kind ?? .macDefault) != .macDefault }
+    }
+
+    /// The tile that matches the row exactly; nil when the row is off or
+    /// was changed by hand (shown as "Custom").
+    func currentMove(_ row: MoveRow) -> Move? {
+        guard comboRowIsOn(row) else { return nil }
+        return MoveCatalog.moves(for: row).first { matches($0) }
+    }
+
+    /// The tile to show as chosen while a row is off.
+    func rememberedMove(_ row: MoveRow) -> Move? {
+        settings.comboChoices[row.rawValue].flatMap(MoveCatalog.move)
+    }
+
+    private func matches(_ move: Move) -> Bool {
+        move.row.gestures.allSatisfy { g in
+            let c = settings.bindings[g.key] ?? .macDefault
+            return c.kind == move.action(for: g) && c.shortcut == nil && c.appPath == nil && c.appID == nil
+        }
+    }
+
+    /// Puts a tile on its row (and switches the row on).
+    func applyMove(_ move: Move) {
+        var s = settings
+        Self.write(move, into: &s)
+        settings = s
+        Log.breadcrumb("Combo: \(move.row.title) → \(move.name)")
+    }
+
+    /// Switches a row on (with its last tile, or the first) or off (macOS).
+    func setComboRow(_ row: MoveRow, on: Bool) {
+        if on {
+            guard let move = rememberedMove(row) ?? MoveCatalog.moves(for: row).first else { return }
+            applyMove(move)
+        } else {
+            var s = settings
+            for g in row.gestures { s.bindings[g.key] = nil }
+            settings = s
+            Log.breadcrumb("Combo: \(row.title) off")
+        }
+    }
+
+    /// Replaces every row with a ready-made combo.
+    func applyCombo(_ combo: ReadyCombo) {
+        var s = settings
+        for row in MoveRow.allCases {
+            if let id = combo.moves[row], let move = MoveCatalog.move(id) {
+                Self.write(move, into: &s)
+            } else {
+                for g in row.gestures { s.bindings[g.key] = nil }
+            }
+        }
+        settings = s
+        Log.breadcrumb("Combo loaded: \(combo.name)")
+    }
+
+    /// Rows that were changed by hand and would be overwritten.
+    var customComboRows: [MoveRow] {
+        MoveRow.allCases.filter { comboRowIsOn($0) && currentMove($0) == nil }
+    }
+
+    private static func write(_ move: Move, into s: inout Settings) {
+        let row = move.row
+        s.modules[row.module.rawValue] = true
+        for g in row.gestures {
+            let kind = move.action(for: g)
+            s.bindings[g.key] = kind == .macDefault ? nil : ActionConfig(kind: kind)
+            // The action's own module has to be on too, or it's ignored.
+            if let m = kind.module { s.modules[m.rawValue] = true }
+        }
+        if row == .corners {
+            // A corner set to Off would never click: give it the usual size.
+            for c in Corner.allCases where s.cornerSize(c) == .off {
+                s.cornerSizes[c.rawValue] = .medium
+            }
+        }
+        s.comboChoices[row.rawValue] = move.id
+    }
+}

@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self?.welcomeWindow?.close()
                 self?.welcomeWindow = nil
                 if firstLaunch {
-                    NavigationModel.shared.pane = .gestures
+                    NavigationModel.shared.pane = .combos
                     self?.openSettings()
                 }
             }

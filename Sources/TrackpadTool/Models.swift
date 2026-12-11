@@ -865,6 +865,9 @@ struct Settings: Codable, Equatable {
     var minimizeUnderPointer: Bool = false
     /// How quickly the volume slider follows your fingers.
     var sliderSpeed: SliderSpeed = .normal
+    /// The move last chosen per combo row (row → move id), so switching a
+    /// row off and on again brings the same tile back.
+    var comboChoices: [String: String] = [:]
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -957,6 +960,7 @@ struct Settings: Codable, Equatable {
         launchPositions = ((try? c.decodeIfPresent([String: Lossy<LaunchPosition>].self, forKey: .launchPositions)) ?? [:]).compactMapValues(\.value)
         minimizeUnderPointer = (try? c.decodeIfPresent(Bool.self, forKey: .minimizeUnderPointer)) ?? false
         sliderSpeed = (try? c.decodeIfPresent(SliderSpeed.self, forKey: .sliderSpeed)) ?? .normal
+        comboChoices = (try? c.decodeIfPresent([String: String].self, forKey: .comboChoices)) ?? [:]
     }
 }
 
