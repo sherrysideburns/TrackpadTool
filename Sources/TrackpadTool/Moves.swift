@@ -95,8 +95,19 @@ struct Move: Identifiable {
     let why: String
     /// What each gesture of the row does; a gesture left out is macOS's.
     let actions: [Gesture: ActionKind]
+    /// The full actions of a tile of your own (shortcuts, apps); nil for
+    /// the ready-made tiles.
+    var configs: [Gesture: ActionConfig]? = nil
+    /// The combo a tile of your own belongs to.
+    var comboID: String? = nil
 
     func action(for g: Gesture) -> ActionKind { actions[g] ?? .macDefault }
+
+    func config(for g: Gesture) -> ActionConfig {
+        if let c = configs?[g] { return c }
+        let k = action(for: g)
+        return k == .macDefault ? .macDefault : ActionConfig(kind: k)
+    }
 }
 
 /// A ready-made combo: per row the move to use, or nil for "off".
@@ -240,18 +251,19 @@ extension SettingsStore {
     /// was changed by hand (shown as "Custom").
     func currentMove(_ row: MoveRow) -> Move? {
         guard comboRowIsOn(row) else { return nil }
-        return MoveCatalog.moves(for: row).first { matches($0) }
+        return allTiles(for: row).first { matches($0) }
     }
 
     /// The tile to show as chosen while a row is off.
     func rememberedMove(_ row: MoveRow) -> Move? {
-        settings.comboChoices[row.rawValue].flatMap(MoveCatalog.move)
+        settings.comboChoices[row.rawValue].flatMap(findMove)
     }
 
     private func matches(_ move: Move) -> Bool {
         move.row.gestures.allSatisfy { g in
             let c = settings.bindings[g.key] ?? .macDefault
-            return c.kind == move.action(for: g) && c.shortcut == nil && c.appPath == nil && c.appID == nil
+            let m = move.config(for: g)
+            return c.kind == m.kind && c.shortcut == m.shortcut && c.appPath == m.appPath && c.appID == m.appID
         }
     }
 
@@ -276,7 +288,7 @@ extension SettingsStore {
                 s.modules[row.module.rawValue] = true
                 for config in saved.values { if let m = config.kind.module { s.modules[m.rawValue] = true } }
                 s.comboCustom[row.rawValue] = nil
-            } else if let move = rememberedMove(row) ?? MoveCatalog.moves(for: row).first {
+            } else if let move = rememberedMove(row) ?? visibleTiles(for: row).first ?? MoveCatalog.moves(for: row).first {
                 Self.write(move, into: &s)
             }
             Log.breadcrumb("Combo: \(row.title) on")
@@ -312,7 +324,7 @@ extension SettingsStore {
     /// ready combo would overwrite.
     var customComboRows: [MoveRow] {
         MoveRow.allCases.filter { row in
-            hasBindings(row) && !MoveCatalog.moves(for: row).contains { matches($0) }
+            hasBindings(row) && !allTiles(for: row).contains { matches($0) }
         }
     }
 
@@ -320,8 +332,9 @@ extension SettingsStore {
         let row = move.row
         s.modules[row.module.rawValue] = true
         for g in row.gestures {
-            let kind = move.action(for: g)
-            s.bindings[g.key] = kind == .macDefault ? nil : ActionConfig(kind: kind)
+            let config = move.config(for: g)
+            let kind = config.kind
+            s.bindings[g.key] = kind == .macDefault ? nil : config
             // The action's own module has to be on too, or it's ignored.
             if let m = kind.module { s.modules[m.rawValue] = true }
         }

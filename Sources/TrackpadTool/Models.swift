@@ -847,6 +847,12 @@ struct Settings: Codable, Equatable {
     /// A row's own setup (row → gesture key → action), kept while the row is
     /// switched off so switching it on brings it back.
     var comboCustom: [String: [String: ActionConfig]] = [:]
+    /// Combos made on Combo creator or imported; their tiles show on Combos.
+    var userCombos: [UserCombo] = []
+    /// Tiles (move ids) taken off the Combos page with the eye button.
+    var hiddenTiles: [String] = []
+    /// The combo files of earlier versions were turned into tiles once.
+    var oldComboFilesMoved = false
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -925,6 +931,9 @@ struct Settings: Codable, Equatable {
         sliderSpeed = (try? c.decodeIfPresent(SliderSpeed.self, forKey: .sliderSpeed)) ?? .normal
         comboChoices = (try? c.decodeIfPresent([String: String].self, forKey: .comboChoices)) ?? [:]
         comboCustom = (try? c.decodeIfPresent([String: [String: ActionConfig]].self, forKey: .comboCustom)) ?? [:]
+        userCombos = ((try? c.decodeIfPresent([Lossy<UserCombo>].self, forKey: .userCombos)) ?? []).compactMap(\.value)
+        hiddenTiles = (try? c.decodeIfPresent([String].self, forKey: .hiddenTiles)) ?? []
+        oldComboFilesMoved = (try? c.decodeIfPresent(Bool.self, forKey: .oldComboFilesMoved)) ?? false
     }
 }
 

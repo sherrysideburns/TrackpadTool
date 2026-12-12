@@ -19,7 +19,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .modules: return "Modules"
         case .permissions: return "Permissions"
         case .general: return "General"
-        case .profiles: return "Combo files"
+        case .profiles: return "Combo creator"
         }
     }
 
@@ -140,7 +140,7 @@ struct SettingsView: View {
             case .actions: ActionsPane(nav: nav)
             case .shortcuts: ShortcutsPane()
             case .modules: ModulesPane(status: status)
-            case .profiles: ProfilesPane()
+            case .profiles: ComboCreatorPane()
             }
         }
         .frame(minWidth: 820, minHeight: 640)

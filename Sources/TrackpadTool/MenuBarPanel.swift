@@ -277,7 +277,7 @@ private struct MenuComboRow: View {
         let current = store.currentMove(row)
         let chosen = on ? current : store.rememberedMove(row)
         // Built before the menu, not inside it.
-        let moves = MoveCatalog.moves(for: row)
+        let moves = store.visibleTiles(for: row, keeping: chosen?.id)
         let label = on ? (current?.name ?? "Custom") : "Off"
         HStack(spacing: 10) {
             Toggle(row.title, isOn: Binding(

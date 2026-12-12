@@ -12,7 +12,7 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 - **Actions page** (Advanced mode): every action with what it does and where you use it; attach one to a gesture from there.
 - **Per app:** give a gesture a different action in one app (Advanced mode).
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).
-- **Combo files** (Advanced mode): save your setup, or parts of it, as a `.tpt` file to share. Imported files are always shown for review before anything changes.
+- **Combo creator** (Advanced mode): save rows of your setup as tiles of your own, import and export them as `.tpt` files to share, and choose which tiles show on the Combos page. Imported files are always shown for review first.
 
 Simple by default: rarely used options only appear after switching on **Advanced mode** in Settings › General.
 
@@ -54,7 +54,8 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `WindowSnapper.swift`, `WindowSwitcher.swift`: window snapping and the app switcher
 - `HotKeys.swift`, `ShortcutsPane.swift`: global keyboard shortcuts
 - `Moves.swift`, `CombosPane.swift`: the Combos page (rows, tiles, ready combos)
-- `Profiles.swift`, `Combos.swift`, `ProfilesView.swift`: combo files (.tpt)
+- `Profiles.swift`, `Combos.swift`: the .tpt file format
+- `UserTiles.swift`, `ComboCreator.swift`: Combo creator, tiles of your own
 - `SettingsView.swift`, `ActionsPane.swift`, `MenuBarPanel.swift`, `Welcome.swift`: the settings window, the Actions page, the menu bar dropdown and the first-launch window
 - `Log.swift`: error log, crash and freeze notes
 

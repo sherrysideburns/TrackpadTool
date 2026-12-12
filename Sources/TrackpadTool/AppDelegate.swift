@@ -58,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             wasTrusted = trusted
         }
 
+        // Combo files of earlier versions become tiles (once).
+        if !SettingsStore.shared.isFirstLaunch { SettingsStore.shared.moveOldComboFiles() }
+
         if SettingsStore.shared.isFirstLaunch {
             showWelcome(firstLaunch: true)
         } else if !AX.isTrusted {
@@ -169,13 +172,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Double-clicking a .tpt file: open Settings › Profiles with the import review.
+    /// Double-clicking a .tpt file: open Combo creator and ask to import it.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first(where: { $0.pathExtension.lowercased() == "tpt" }) else { return }
         DispatchQueue.main.async {
             NavigationModel.shared.pane = .profiles
             self.openSettings()
-            ProfileManager.shared.beginImport(url)
+            ComboCreatorState.shared.importFile(url)
         }
     }
 

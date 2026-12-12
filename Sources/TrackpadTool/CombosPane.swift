@@ -108,7 +108,7 @@ private struct ComboRowView: View {
         let current = store.currentMove(row)
         let chosen = on ? current : store.rememberedMove(row)
         let custom = on && current == nil
-        let moves = MoveCatalog.moves(for: row)
+        let moves = store.visibleTiles(for: row, keeping: chosen?.id)
         VStack(alignment: .leading, spacing: 8) {
             Text(row.title)
                 .font(.system(size: 13, weight: .semibold))
@@ -289,11 +289,7 @@ private struct MoveExplanation: View {
     }
 
     private func actionTitle(_ g: Gesture) -> String {
-        if let m = move {
-            let kind = m.action(for: g)
-            return kind == .macDefault ? "What macOS does" : kind.title.replacingOccurrences(of: "…", with: "")
-        }
-        let config = store.settings.bindings[g.key] ?? .macDefault
+        let config = move?.config(for: g) ?? store.settings.bindings[g.key] ?? .macDefault
         switch config.kind {
         case .macDefault: return "What macOS does"
         case .keyboardShortcut: return config.shortcut.map { "Shortcut \($0.display)" } ?? "Keyboard shortcut"
