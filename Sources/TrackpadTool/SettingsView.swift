@@ -43,8 +43,8 @@ extension Pane {
     /// that the Combos page writes to.
     var isAdvanced: Bool {
         switch self {
-        case .gestures, .actions, .shortcuts, .modules, .profiles: return true
-        case .combos, .gestureSettings, .general, .permissions: return false
+        case .gestures, .actions, .shortcuts, .profiles: return true
+        case .combos, .gestureSettings, .general, .modules, .permissions: return false
         }
     }
 }
@@ -103,7 +103,8 @@ struct SettingsView: View {
     @ObservedObject private var nav = NavigationModel.shared
 
     /// Permissions are part of General.
-    private func listed(_ p: Pane) -> Bool { p != .permissions }
+    /// Settings, Modules and Permissions live on the General page.
+    private func listed(_ p: Pane) -> Bool { p != .permissions && p != .gestureSettings && p != .modules }
 
     /// The page to show: an Advanced page falls back to Combos when Advanced
     /// mode is off (a combo file being opened still shows its page).
@@ -134,12 +135,10 @@ struct SettingsView: View {
         } detail: {
             switch shownPane {
             case .combos: CombosPane(status: status, nav: nav)
-            case .gestureSettings: SettingsPane(nav: nav)
-            case .general, .permissions: GeneralPane(status: status, nav: nav)
+            case .general, .permissions, .gestureSettings, .modules: GeneralPane(status: status, nav: nav)
             case .gestures: GesturesPane(status: status, nav: nav)
             case .actions: ActionsPane(nav: nav)
             case .shortcuts: ShortcutsPane()
-            case .modules: ModulesPane(status: status)
             case .profiles: ComboCreatorPane()
             }
         }
@@ -147,26 +146,6 @@ struct SettingsView: View {
         .onChange(of: store.settings.advancedMode) { advanced in
             // Leaving Advanced mode: don't stay on a page the sidebar no longer lists.
             if !advanced, let p = nav.pane, p.isAdvanced, p != .profiles { nav.pane = .combos }
-        }
-    }
-}
-
-/// Fine-tuning that combos rely on: corner sizes, force press, clashes.
-struct SettingsPane: View {
-    @ObservedObject var nav: NavigationModel
-    @StateObject private var conflicts = ConflictChecker()
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PaneHeader(title: "Settings", subtitle: "Fine-tune how your trackpad responds.")
-            Form {
-                GestureSettingsSections(nav: nav, conflicts: conflicts)
-            }
-            .formStyle(.grouped)
-        }
-        .onAppear { conflicts.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            conflicts.refresh()
         }
     }
 }
@@ -239,7 +218,7 @@ struct GesturesPane: View {
                             Text("\(issues.count) gesture\(issues.count == 1 ? " clashes" : "s clash") with macOS")
                                 .font(.callout)
                             Spacer()
-                            Button("Show") { nav.pane = .gestureSettings }
+                            Button("Show") { nav.pane = .general }
                         }
                     }
                 }
@@ -526,50 +505,25 @@ struct GestureRow: View {
 
 // MARK: - Modules
 
-struct ModulesPane: View {
+/// The modules (Advanced), shown on the General page.
+struct ModulesSections: View {
     @EnvironmentObject var store: SettingsStore
-    @ObservedObject var status: StatusWatcher
 
     var body: some View {
-        VStack(spacing: 0) {
-            PaneHeader(title: "Modules",
-                       subtitle: "Turn features on or off. A switched-off module does nothing at all.")
-            Form {
-                ForEach(ModuleKind.allCases, id: \.self) { kind in
-                    let modules = visible.filter { $0.kind == kind }
-                    if !modules.isEmpty {
-                        Section {
-                            ForEach(modules) { module in
-                                moduleRow(module)
-                            }
-                        } header: {
-                            Text(kind.title)
-                        } footer: {
-                            Text(kind.hint).font(.caption).foregroundStyle(.secondary)
-                        }
+        ForEach(ModuleKind.allCases, id: \.self) { kind in
+            let modules = ModuleID.allCases.filter { $0.kind == kind }
+            if !modules.isEmpty {
+                Section {
+                    ForEach(modules) { module in
+                        moduleRow(module)
                     }
-                }
-                if !store.settings.advancedMode {
-                    Section {
-                        HStack {
-                            Text("Advanced mode shows \(hidden.count) more: \(hidden.map(\.title).joined(separator: ", ")).")
-                                .font(.callout).foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Turn on Advanced mode") { store.settings.advancedMode = true }
-                        }
-                    }
+                } header: {
+                    Text(kind == ModuleKind.allCases.first ? "Modules · " + kind.title : kind.title)
+                } footer: {
+                    Text(kind.hint).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
         }
-    }
-
-    private var visible: [ModuleID] {
-        ModuleID.allCases.filter { store.settings.advancedMode || !$0.isAdvanced }
-    }
-
-    private var hidden: [ModuleID] {
-        ModuleID.allCases.filter { $0.isAdvanced && !store.settings.advancedMode }
     }
 
     private func moduleRow(_ module: ModuleID) -> some View {
@@ -586,7 +540,7 @@ struct ModulesPane: View {
                     Text(module.title).fontWeight(.semibold)
                     Text(module.summary).font(.caption).foregroundStyle(.secondary)
                     if !module.actions.isEmpty {
-                        Text(module.actions.filter { store.settings.advancedMode || !$0.isAdvanced }.map { $0.title.replacingOccurrences(of: "…", with: "") }
+                        Text(module.actions.map { $0.title.replacingOccurrences(of: "…", with: "") }
                                 .joined(separator: " · "))
                             .font(.caption2).foregroundStyle(.tertiary)
                     }
@@ -659,7 +613,7 @@ struct GeneralPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: "General", subtitle: "App behavior, permissions and help.")
+            PaneHeader(title: "General", subtitle: "App behavior, trackpad settings, permissions and help.")
             Form {
                 Section {
                     Toggle("Gestures on", isOn: $store.settings.enabled)
@@ -678,6 +632,10 @@ struct GeneralPane: View {
                     if let error = login.error {
                         Text(error).font(.caption).foregroundStyle(.red)
                     }
+                }
+                GestureSettingsSections(nav: nav, conflicts: conflicts)
+                if store.settings.advancedMode {
+                    ModulesSections()
                 }
                 PermissionsSections(status: status)
                 Section {
@@ -747,7 +705,7 @@ struct GestureSettingsSections: View {
                 Section {
                     CornerSettingsRow()
                 } header: {
-                    Text("Corners")
+                    Text("Trackpad settings · Corners")
                 } footer: {
                     Text("How much of each trackpad corner counts as a corner click\(cornerForceUsed ? " or a corner force press" : ""). Off always clicks normally\(cornerForceUsed ? ", and a force press there does what Force press does" : "").")
                         .font(.caption).foregroundStyle(.secondary)
@@ -767,7 +725,7 @@ struct GestureSettingsSections: View {
                                 Button("Calibrate…") { (NSApp.delegate as? AppDelegate)?.showCalibration() }
                             }
                         } else {
-                            moduleOff("Force press")
+                            moduleOff(.forcePress)
                         }
                     } header: {
                         Text("Force press")
@@ -805,11 +763,11 @@ struct GestureSettingsSections: View {
         store.isOn(.forcePress) && Gesture.allCases.contains { $0.isCornerForce && store.isUsed($0) }
     }
 
-    private func moduleOff(_ name: String) -> some View {
+    private func moduleOff(_ module: ModuleID) -> some View {
         HStack {
-            Text("The \(name) module is off.").foregroundStyle(.secondary)
+            Text("The \(module.title) module is off.").foregroundStyle(.secondary)
             Spacer()
-            Button("Modules…") { nav.pane = .modules }
+            Button("Turn on") { store.setModule(module, on: true) }
         }
     }
 }

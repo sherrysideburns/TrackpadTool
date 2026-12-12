@@ -135,7 +135,7 @@ private struct ComboRowView: View {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
             if on, let m = current, store.ignoredActions(m) {
-                Label("Some of these actions are switched off in Modules (Advanced).", systemImage: "exclamationmark.triangle")
+                Label("Some of these actions are switched off in General › Modules (Advanced).", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
             }
         }
@@ -253,7 +253,7 @@ private struct MoveTile: View {
 
 /// The ⓘ popover: a small trackpad, why you'd want it, and what each
 /// gesture does.
-private struct MoveExplanation: View {
+struct MoveExplanation: View {
     @EnvironmentObject var store: SettingsStore
     let row: MoveRow
     /// nil = the row was changed by hand: explain what's set now.
@@ -281,8 +281,10 @@ private struct MoveExplanation: View {
                     .font(.system(size: 12))
                 }
             }
-            Text("Try it now on your trackpad.")
-                .font(.caption).foregroundStyle(.tertiary)
+            if move == nil || store.currentMove(row)?.id == move?.id {
+                Text("Try it now on your trackpad.")
+                    .font(.caption).foregroundStyle(.tertiary)
+            }
         }
         .padding(16)
         .frame(width: 300)

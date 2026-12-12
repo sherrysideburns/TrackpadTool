@@ -145,7 +145,7 @@ struct ActionsPane: View {
                             }
                         }
                         Text(store.settings.advancedMode
-                             ? "Actions of switched-off modules aren't listed: turn them on in Modules."
+                             ? "Actions of switched-off modules aren't listed: turn them on in General › Modules."
                              : "Actions of switched-off modules aren't listed.")
                             .font(.caption).foregroundStyle(.secondary)
                     }

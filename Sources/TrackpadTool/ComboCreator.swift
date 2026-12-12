@@ -30,6 +30,8 @@ final class ComboCreatorState: ObservableObject {
     @Published var name = ""
     @Published var error: String?
     @Published var message: String?
+    /// The tile whose ⓘ explanation is open.
+    @Published var explained: String?
 
     func importFile(_ url: URL) {
         if let m = SettingsStore.shared.importCombo(from: url) {
@@ -99,28 +101,12 @@ struct ComboCreatorPane: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Built in: show or hide them on Combos.")
                 .font(.callout).foregroundStyle(.secondary)
-            ForEach(Self.readyGroups) { group in
-                ComboCard(title: group.name, detail: nil, moves: group.moves, onExport: nil, onDelete: nil)
+            // Per gesture, in the same order as on Combos.
+            ForEach(MoveRow.allCases) { row in
+                ComboCard(title: row.title, detail: nil, moves: MoveCatalog.moves(for: row), onExport: nil, onDelete: nil)
             }
         }
     }
-
-    private struct ReadyGroup: Identifiable {
-        let name: String
-        let moves: [Move]
-        var id: String { name }
-    }
-
-    /// The ready-made tiles, one card per name (in catalog order).
-    private static let readyGroups: [ReadyGroup] = {
-        var order: [String] = []
-        var byName: [String: [Move]] = [:]
-        for m in MoveCatalog.all {
-            if byName[m.name] == nil { order.append(m.name) }
-            byName[m.name, default: []].append(m)
-        }
-        return order.map { ReadyGroup(name: $0, moves: byName[$0] ?? []) }
-    }()
 
     // MARK: My combos, Imported
 
@@ -385,13 +371,16 @@ private struct ComboCard: View {
     }
 }
 
-/// A tile with an eye: open = shown on Combos, crossed out = hidden.
+/// A tile with ⓘ (what it does) and an eye: open = shown on Combos,
+/// crossed out = hidden.
 private struct ManagedTile: View {
     @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = ComboCreatorState.shared
     let move: Move
 
     var body: some View {
         let hidden = store.isHidden(move.id)
+        let explaining = state.explained == move.id
         VStack(spacing: 3) {
             GestureArt(row: move.row, muted: true)
                 .frame(height: 44)
@@ -418,6 +407,28 @@ private struct ManagedTile: View {
             .padding(4)
             .help(hidden ? "Hidden on Combos: click to show" : "Shown on Combos: click to hide")
             .accessibilityLabel(hidden ? "Show on Combos" : "Hide from Combos")
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                if !explaining { state.explained = move.id }
+            } label: {
+                Image(systemName: "info")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(explaining ? Color.white : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(explaining ? Color.accentColor : Color.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .help("What this tile does")
+            .accessibilityLabel("What this tile does")
+            .popover(isPresented: Binding(
+                get: { explaining },
+                set: { open in if !open && state.explained == move.id { state.explained = nil } }
+            ), arrowEdge: .bottom) {
+                MoveExplanation(row: move.row, move: move)
+                    .environmentObject(store)
+            }
         }
         .help(move.summary)
     }
