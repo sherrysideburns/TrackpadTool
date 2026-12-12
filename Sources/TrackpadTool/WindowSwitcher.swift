@@ -215,8 +215,8 @@ struct SwitcherView: View {
     }
 }
 
-/// Remembers which apps were used most recently (Stage Manager hides
-/// windows of other stages, so the on-screen order isn't enough).
+/// Remembers which apps were used most recently (the on-screen order
+/// isn't enough on its own).
 final class AppRecency {
     static let shared = AppRecency()
     private(set) var pids: [pid_t] = []

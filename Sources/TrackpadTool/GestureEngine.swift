@@ -49,8 +49,8 @@ final class GestureEngine {
             return clickPressure * s.forceStrength.ratio
         }
 
-        // Keep the copy current: the app in front, and whether Stage Manager
-        // is on. The same timer notices trackpads connected later.
+        // Keep the copy current: the app in front. A slow timer notices
+        // trackpads connected later.
         tapState.update(frontApp: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         frontObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -58,9 +58,7 @@ final class GestureEngine {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             self?.tapState.update(frontApp: app?.bundleIdentifier)
         }
-        tapState.update(stageOn: StageManager.isOn)
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            self?.tapState.update(stageOn: StageManager.isOn)
+        let timer = Timer(timeInterval: 2, repeats: true) { _ in
             MultitouchReader.shared.refreshDevicesIfNeeded()
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -174,8 +172,7 @@ final class GestureEngine {
             VolumeSlider.shared.begin()
         } else if config.kind.isSwitcher, let g = gesture, g.isMultiFingerSwipe {
             switcherSession = true
-            WindowSwitcher.shared.begin(direction: g.direction,
-                                        mode: config.kind == .stageSwitcher ? .apps : .windows)
+            WindowSwitcher.shared.begin(direction: g.direction, mode: .windows)
         } else {
             ActionRunner.shared.run(config)
         }
@@ -204,7 +201,7 @@ final class GestureEngine {
     fileprivate static func action(for gesture: Gesture, _ snap: TapSnapshot.Values) -> ActionConfig? {
         let s = snap.settings
         guard s.enabled else { return nil }
-        let c = s.resolve(gesture, app: snap.frontApp, stage: s.stageSetEnabled && snap.stageOn)
+        let c = s.resolve(gesture, app: snap.frontApp)
         return c.kind == .macDefault ? nil : c
     }
 
@@ -255,11 +252,10 @@ final class TapSnapshot {
     struct Values {
         var settings: Settings
         var frontApp: String?
-        var stageOn: Bool
     }
 
     private let lock = NSLock()
-    private var values = Values(settings: .windowsStyle, frontApp: nil, stageOn: false)
+    private var values = Values(settings: .windowsStyle, frontApp: nil)
 
     func read() -> Values {
         lock.lock(); defer { lock.unlock() }
@@ -268,7 +264,6 @@ final class TapSnapshot {
 
     func update(settings: Settings) { lock.lock(); values.settings = settings; lock.unlock() }
     func update(frontApp: String?) { lock.lock(); values.frontApp = frontApp; lock.unlock() }
-    func update(stageOn: Bool) { lock.lock(); values.stageOn = stageOn; lock.unlock() }
 }
 
 /// Watches trackpad clicks (3/4-finger clicks, corner clicks) and force

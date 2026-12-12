@@ -48,16 +48,6 @@ struct MenuBarPanel: View {
             }
             if store.settings.advancedMode {
                 // Advanced: every gesture with its own action, as before.
-                if store.stageSetEnabled {
-                    Picker("", selection: $ui.stage) {
-                        Text("Normal").tag(false)
-                        Text("Stage Manager").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .padding(.horizontal, 14)
-                    .padding(.top, 10)
-                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if let note = note {
@@ -160,11 +150,10 @@ struct MenuBarPanel: View {
         .padding(.vertical, 10)
     }
 
-    /// The setup being shown: nil = normal, or the Stage Manager setup.
-    private var scope: String? { store.stageSetEnabled && ui.stage ? Settings.stageScope : nil }
+    /// The dropdown always shows the setup for all apps.
+    private let scope: String? = nil
 
     private var note: String? {
-        if scope != nil { return "Gestures while Stage Manager is on. “Same as normal” uses your normal setup." }
         if store.isOn(.perAppGestures) && !store.settings.apps.isEmpty && store.settings.advancedMode {
             return "Your setup for all apps. Per-app changes are in Settings."
         }
@@ -173,8 +162,7 @@ struct MenuBarPanel: View {
 
     /// A gesture is "in use" in this view when it does something here.
     private func inUse(_ g: Gesture) -> Bool {
-        if scope != nil { return store.settings.stageBindings[g.key] != nil }
-        return store.globalConfig(for: g).kind != .macDefault
+        store.globalConfig(for: g).kind != .macDefault
     }
 
     private var visibleGroups: [GroupEntry] {
@@ -225,15 +213,13 @@ private struct GroupEntry: Identifiable {
 final class PanelState: ObservableObject {
     static let shared = PanelState()
     @Published var showAll = false
-    /// Showing the Stage Manager setup.
-    @Published var stage = StageManager.isOn
     @Published var crashNoticeDismissed = false
 }
 
 private struct MenuGestureRow: View {
     @EnvironmentObject var store: SettingsStore
     let gesture: Gesture
-    /// nil = normal setup, Settings.stageScope = Stage Manager setup.
+    /// nil = normal setup (the dropdown shows no app setups).
     let scope: String?
     let openSettings: () -> Void
 

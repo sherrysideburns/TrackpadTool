@@ -74,20 +74,10 @@ final class SettingsStore: ObservableObject {
     func isAvailable(_ gesture: Gesture) -> Bool { settings.isAvailable(gesture) }
 
     // MARK: Bindings
-    // `app` is nil for the normal setup, Settings.stageScope for the
-    // Stage Manager setup, or an app's bundle identifier.
+    // `app` is nil for the normal setup, or an app's bundle identifier.
 
-    /// The Stage Manager gesture setup is switched on (whether or not
-    /// Stage Manager itself is on right now).
-    var stageSetEnabled: Bool { settings.stageSetEnabled }
-
-    /// The Stage Manager gesture setup applies right now.
-    var stageSetActive: Bool { stageSetEnabled && StageManager.isOnCached }
-
-    /// The setting as stored: for an app or the Stage Manager setup, nil
-    /// means "same as the normal setup".
+    /// The setting as stored: for an app, nil means "same as all apps".
     func storedConfig(for gesture: Gesture, app: String?) -> ActionConfig? {
-        if app == Settings.stageScope { return settings.stageBindings[gesture.key] }
         if let app = app { return settings.apps[app]?.bindings[gesture.key] }
         return settings.bindings[gesture.key] ?? .macDefault
     }
@@ -98,24 +88,15 @@ final class SettingsStore: ObservableObject {
 
     /// The action that actually runs for a gesture in a given app.
     func effectiveConfig(for gesture: Gesture, app: String?) -> ActionConfig {
-        resolve(gesture, app: app, stage: stageSetActive)
+        settings.resolve(gesture, app: app)
     }
 
-    private func resolve(_ gesture: Gesture, app: String?, stage: Bool) -> ActionConfig {
-        settings.resolve(gesture, app: app, stage: stage)
-    }
-
-    /// Every action a gesture could run anywhere (normal setup, Stage
-    /// Manager setup, each app override).
+    /// Every action a gesture could run anywhere (normal setup, each app override).
     func allConfigs(for gesture: Gesture) -> [ActionConfig] {
         guard isAvailable(gesture) else { return [] }
-        let stages = stageSetEnabled ? [false, true] : [false]
-        var list: [ActionConfig] = []
-        for stage in stages {
-            list.append(resolve(gesture, app: nil, stage: stage))
-            if isOn(.perAppGestures) {
-                for app in settings.apps.keys { list.append(resolve(gesture, app: app, stage: stage)) }
-            }
+        var list = [settings.resolve(gesture, app: nil)]
+        if isOn(.perAppGestures) {
+            for app in settings.apps.keys { list.append(settings.resolve(gesture, app: app)) }
         }
         return list
     }
@@ -133,11 +114,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func update(_ gesture: Gesture, app: String?, _ change: (inout ActionConfig) -> Void) {
-        if app == Settings.stageScope {
-            var c = settings.stageBindings[gesture.key] ?? globalConfig(for: gesture)
-            change(&c)
-            settings.stageBindings[gesture.key] = c
-        } else if let app = app {
+        if let app = app {
             guard settings.apps[app] != nil else { return }
             var c = settings.apps[app]?.bindings[gesture.key] ?? globalConfig(for: gesture)
             change(&c)
@@ -150,11 +127,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func clearOverride(_ gesture: Gesture, app: String) {
-        if app == Settings.stageScope {
-            settings.stageBindings[gesture.key] = nil
-        } else {
-            settings.apps[app]?.bindings[gesture.key] = nil
-        }
+        settings.apps[app]?.bindings[gesture.key] = nil
     }
 
     // MARK: Corners

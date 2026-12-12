@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 enum Pane: String, CaseIterable, Identifiable {
     case combos, gestureSettings, general
-    case gestures, actions, shortcuts, modules, stageManager, profiles, permissions
+    case gestures, actions, shortcuts, modules, profiles, permissions
 
     var id: Self { self }
 
@@ -20,7 +20,6 @@ enum Pane: String, CaseIterable, Identifiable {
         case .permissions: return "Permissions"
         case .general: return "General"
         case .profiles: return "Combo files"
-        case .stageManager: return "Stage Manager"
         }
     }
 
@@ -35,7 +34,6 @@ enum Pane: String, CaseIterable, Identifiable {
         case .permissions: return "lock"
         case .general: return "gearshape"
         case .profiles: return "square.stack.3d.down.right"
-        case .stageManager: return "squares.leading.rectangle"
         }
     }
 }
@@ -45,7 +43,7 @@ extension Pane {
     /// that the Combos page writes to.
     var isAdvanced: Bool {
         switch self {
-        case .gestures, .actions, .shortcuts, .modules, .stageManager, .profiles: return true
+        case .gestures, .actions, .shortcuts, .modules, .profiles: return true
         case .combos, .gestureSettings, .general, .permissions: return false
         }
     }
@@ -58,7 +56,6 @@ final class StatusWatcher: ObservableObject {
 
     @Published var accessibilityTrusted = AX.isTrusted
     @Published var listening = GestureEngine.shared.isListening
-    @Published var stageManagerOn = StageManager.isOn
     private var timer: Timer?
     /// Windows that show this status right now; the check only runs while
     /// one is open, so TrackpadTool doesn't wake the Mac for nothing.
@@ -80,10 +77,9 @@ final class StatusWatcher: ObservableObject {
     /// Only publishes real changes: every publish redraws every open page,
     /// and would close a menu you have open.
     private func refresh() {
-        let trusted = AX.isTrusted, listening = GestureEngine.shared.isListening, stage = StageManager.isOn
+        let trusted = AX.isTrusted, listening = GestureEngine.shared.isListening
         if accessibilityTrusted != trusted { accessibilityTrusted = trusted }
         if self.listening != listening { self.listening = listening }
-        if stageManagerOn != stage { stageManagerOn = stage }
     }
 
     deinit { timer?.invalidate() }
@@ -106,15 +102,8 @@ struct SettingsView: View {
     @ObservedObject private var status = StatusWatcher.shared
     @ObservedObject private var nav = NavigationModel.shared
 
-    /// Permissions are part of General; Stage Manager only shows while its
-    /// module is on.
-    private func listed(_ p: Pane) -> Bool {
-        switch p {
-        case .permissions: return false
-        case .stageManager: return store.isOn(.stageManager)
-        default: return true
-        }
-    }
+    /// Permissions are part of General.
+    private func listed(_ p: Pane) -> Bool { p != .permissions }
 
     /// The page to show: an Advanced page falls back to Combos when Advanced
     /// mode is off (a combo file being opened still shows its page).
@@ -152,7 +141,6 @@ struct SettingsView: View {
             case .shortcuts: ShortcutsPane()
             case .modules: ModulesPane(status: status)
             case .profiles: ProfilesPane()
-            case .stageManager: StageManagerPane(status: status, nav: nav)
             }
         }
         .frame(minWidth: 820, minHeight: 640)
@@ -206,17 +194,16 @@ struct GesturesPane: View {
     @ObservedObject var nav: NavigationModel
     @StateObject private var conflicts = ConflictChecker()
 
-    /// What's being edited: nil = the normal setup, Settings.stageScope =
-    /// the Stage Manager setup, otherwise an app (Advanced mode only).
+    /// What's being edited: nil = the normal setup, otherwise an app
+    /// (Advanced mode only).
     private var app: String? {
         guard let id = nav.app else { return nil }
-        if id == Settings.stageScope { return store.stageSetEnabled ? id : nil }
         guard perAppEditable, store.settings.apps[id] != nil else { return nil }
         return id
     }
 
     private var perAppEditable: Bool { store.settings.advancedMode && store.isOn(.perAppGestures) }
-    private var showsScope: Bool { perAppEditable || store.stageSetEnabled }
+    private var showsScope: Bool { perAppEditable }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -262,9 +249,6 @@ struct GesturesPane: View {
                         HStack {
                             Picker("Gestures for", selection: scopeBinding) {
                                 Text(perAppEditable ? "All apps" : "Normal").tag("")
-                                if store.stageSetEnabled {
-                                    Text("While Stage Manager is on").tag(Settings.stageScope)
-                                }
                                 if perAppEditable {
                                     if !store.sortedApps.isEmpty { Divider() }
                                     ForEach(store.sortedApps) { entry in
@@ -276,17 +260,14 @@ struct GesturesPane: View {
                                 }
                             }
                             .pickerStyle(.menu)
-                            if let app = app, app != Settings.stageScope {
+                            if let app = app {
                                 Button("Remove this app") {
                                     store.removeApp(app)
                                     nav.app = nil
                                 }
                             }
                         }
-                        if app == Settings.stageScope {
-                            Text("Changes here apply only while Stage Manager is on. Gestures left on “Same as normal” use your normal setup.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else if let app = app, let name = store.settings.apps[app]?.name {
+                        if let app = app, let name = store.settings.apps[app]?.name {
                             Text(AppPresence.isInstalled(app)
                                  ? "Changes here apply only in \(name). Gestures left on “Same as all apps” follow your all-apps setup."
                                  : "\(name) isn't on this Mac. This setup waits and starts working if you install it.")
@@ -404,7 +385,7 @@ struct GestureRow: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(gesture.title)
-                        Text(app != nil && stored == nil ? "Follows your \(app == Settings.stageScope ? "normal" : "all-apps") setup" : subtitle(stored ?? global))
+                        Text(app != nil && stored == nil ? "Follows your all-apps setup" : subtitle(stored ?? global))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } icon: {
@@ -436,7 +417,7 @@ struct GestureRow: View {
     }
 
     private var inheritName: String {
-        app == Settings.stageScope ? "Same as normal" : "Same as all apps"
+        "Same as all apps"
     }
 
     private func select(_ kind: ActionKind?) {
@@ -500,10 +481,6 @@ struct GestureRow: View {
         case .newTab: return "Presses ⌘T"
         case .closeTab: return "Presses ⌘W"
         case .reopenTab: return "Presses ⌘⇧T"
-        case .stageSwitcher: return isClick ? "Jumps to your previous stage" : "Browse stages, lift to switch"
-        case .previousStage: return "Jumps back to the stage you used last"
-        case .toggleStageManager: return "Switches Stage Manager on or off"
-        case .toggleStageStrip: return "Shows or hides the recent apps on the left"
         case .keyboardShortcut: return config.shortcut.map { "Presses \($0.display)" } ?? "No shortcut recorded yet"
         case .openApp: return appName(config).map { "Opens \($0)" } ?? "No app chosen yet"
         case .forceQuit: return "Same as ⌘⌥⎋"
@@ -606,18 +583,7 @@ struct ModulesPane: View {
                     .frame(width: 28, height: 28)
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(module.title).fontWeight(.semibold)
-                        if module == .stageManager {
-                            Text(status.stageManagerOn ? "On now" : "Off now")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(Capsule().fill(status.stageManagerOn
-                                                           ? Color.green.opacity(0.2)
-                                                           : Color.gray.opacity(0.2)))
-                        }
-                    }
+                    Text(module.title).fontWeight(.semibold)
                     Text(module.summary).font(.caption).foregroundStyle(.secondary)
                     if !module.actions.isEmpty {
                         Text(module.actions.filter { store.settings.advancedMode || !$0.isAdvanced }.map { $0.title.replacingOccurrences(of: "…", with: "") }

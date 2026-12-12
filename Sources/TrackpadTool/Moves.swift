@@ -155,9 +155,6 @@ enum MoveCatalog {
             m("overview", "Overview", "everything at a glance", "rectangle.3.group", .spaces,
               "See all your windows and desktops in one go.",
               up: .missionControl, down: .showDesktop, left: .previousSpace, right: .nextSpace),
-            m("stage", "Stage Manager", "switch stages", "squares.leading.rectangle", .stageManager,
-              "Flip between your Stage Manager stages and show or hide the strip.",
-              up: .toggleStageManager, down: .toggleStageStrip, left: .stageSwitcher, right: .stageSwitcher),
         ]
     }
 
@@ -222,16 +219,13 @@ extension SettingsStore {
         row.gestures.contains { (settings.bindings[$0.key]?.kind ?? .macDefault) != .macDefault }
     }
 
-    /// A note when these gestures do something else in some apps or with
-    /// Stage Manager on, so "off" or a tile doesn't tell the whole story.
+    /// A note when these gestures do something else in some apps, so "off"
+    /// or a tile doesn't tell the whole story.
     func overrideNote(_ row: MoveRow) -> String? {
         var parts: [String] = []
         if isOn(.perAppGestures) {
             let apps = settings.apps.values.filter { p in row.gestures.contains { p.bindings[$0.key] != nil } }.count
             if apps > 0 { parts.append("different in \(apps) app\(apps == 1 ? "" : "s")") }
-        }
-        if stageSetEnabled && row.gestures.contains(where: { settings.stageBindings[$0.key] != nil }) {
-            parts.append("different while Stage Manager is on")
         }
         guard !parts.isEmpty else { return nil }
         return "Set up in Advanced: " + parts.joined(separator: ", ") + "."

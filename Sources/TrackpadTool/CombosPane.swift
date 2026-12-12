@@ -109,23 +109,14 @@ private struct ComboRowView: View {
         let chosen = on ? current : store.rememberedMove(row)
         let custom = on && current == nil
         let moves = MoveCatalog.moves(for: row)
-        HStack(alignment: .center, spacing: 16) {
-            Toggle(row.title, isOn: Binding(
-                get: { on },
-                set: { value in
+        VStack(alignment: .leading, spacing: 8) {
+            Text(row.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? Color.primary : Color.secondary)
+            HStack(alignment: .center, spacing: 16) {
+                RowSwitch(row: row, on: on) { value in
                     if !value && page.explained == row { page.explained = nil }
                     store.setComboRow(row, on: value)
-                }
-            ))
-            .toggleStyle(.switch)
-            .labelsHidden()
-            .help(on ? "On: TrackpadTool handles these gestures" : "Off: macOS as usual")
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(row.title).font(.system(size: 13, weight: .semibold))
-                    if !on {
-                        Text("Off: macOS as usual").font(.caption).foregroundStyle(.secondary)
-                    }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -139,13 +130,13 @@ private struct ComboRowView: View {
                     .padding(.vertical, 2)
                 }
                 .opacity(on ? 1 : 0.45)
-                if let note = store.overrideNote(row) {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
-                }
-                if on, let m = current, store.ignoredActions(m) {
-                    Label("Some of these actions are switched off in Modules (Advanced).", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
-                }
+            }
+            if let note = store.overrideNote(row) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+            if on, let m = current, store.ignoredActions(m) {
+                Label("Some of these actions are switched off in Modules (Advanced).", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
             }
         }
         .padding(.vertical, 12)
@@ -175,6 +166,49 @@ private struct ComboRowView: View {
             MoveExplanation(row: row, move: move)
                 .environmentObject(store)
         }
+    }
+}
+
+/// The row's on/off button: a picture of the gesture with a green check
+/// in its corner while TrackpadTool handles it. Styled apart from the tiles
+/// (grey fill, rounder, green instead of blue).
+private struct RowSwitch: View {
+    let row: MoveRow
+    let on: Bool
+    let set: (Bool) -> Void
+
+    var body: some View {
+        Button {
+            set(!on)
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                GestureArt(row: row, muted: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(width: 92, height: 66)
+                    .opacity(on ? 1 : 0.4)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(on ? Color.primary.opacity(0.07) : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(on ? Color.green.opacity(0.75) : Color.secondary.opacity(0.4),
+                                      style: StrokeStyle(lineWidth: on ? 1.5 : 1, dash: on ? [] : [4, 3])))
+                ZStack {
+                    Circle().fill(on ? Color.green : Color(nsColor: .windowBackgroundColor))
+                    Circle().strokeBorder(on ? Color.clear : Color.secondary.opacity(0.5), lineWidth: 1)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .opacity(on ? 1 : 0)
+                }
+                .frame(width: 20, height: 20)
+                .offset(x: 6, y: -6)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "On: click to leave these gestures to macOS" : "Off: click to let TrackpadTool handle these gestures")
+        .accessibilityLabel(row.title)
+        .accessibilityValue(on ? "On" : "Off")
     }
 }
 
@@ -232,7 +266,8 @@ private struct MoveExplanation: View {
                 Text(move?.name ?? "Custom").font(.system(size: 14, weight: .semibold))
             }
             Text(row.title).font(.caption).foregroundStyle(.secondary)
-            TrackpadPicture(kind: row.kind)
+            GestureArt(row: row)
+                .frame(width: 190, height: 118)
                 .frame(maxWidth: .infinity)
             Text(move?.why ?? "Your own setup. Pick a tile to use a ready-made move instead.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -265,58 +300,5 @@ private struct MoveExplanation: View {
         case .openApp: return "Open " + (config.resolvedAppURL?.deletingPathExtension().lastPathComponent ?? "an app")
         default: return config.kind.title.replacingOccurrences(of: "…", with: "")
         }
-    }
-}
-
-/// A trackpad drawn with arrows (swipes), a ring (a click) or its corners.
-private struct TrackpadPicture: View {
-    let kind: MoveRow.Kind
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.secondary.opacity(0.5), lineWidth: 1.5)
-            switch kind {
-            case .swipe:
-                fingers
-                arrow("arrow.up").offset(y: -36)
-                arrow("arrow.down").offset(y: 38)
-                arrow("arrow.left").offset(x: -62)
-                arrow("arrow.right").offset(x: 62)
-            case .click:
-                fingers
-                Circle()
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                    .frame(width: 58, height: 58)
-            case .corner:
-                VStack {
-                    HStack { corner; Spacer(); corner }
-                    Spacer()
-                    HStack { corner; Spacer(); corner }
-                }
-                .padding(8)
-            }
-        }
-        .frame(width: 190, height: 120)
-    }
-
-    private var fingers: some View {
-        HStack(alignment: .top, spacing: 6) {
-            dot.offset(y: 4)
-            dot
-            dot.offset(y: 4)
-        }
-    }
-
-    private var dot: some View {
-        Circle().fill(Color.accentColor.opacity(0.55)).frame(width: 11, height: 11)
-    }
-
-    private var corner: some View {
-        RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.3)).frame(width: 38, height: 26)
-    }
-
-    private func arrow(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.accentColor)
     }
 }

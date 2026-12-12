@@ -8,7 +8,7 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 
 - **Combos:** pick what your trackpad does with tiles, one per kind of gesture (three- and four-finger swipes, three- and four-finger clicks, corner clicks), or load a ready combo. Click ⓘ on a tile to see what each gesture does.
 - **Gestures:** three- and four-finger swipes and clicks, TipTap (rest one finger, tap another beside it), swipes in from the edge, clicks in a trackpad corner, and force press, also per corner (Advanced mode).
-- **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize (the front window or the one under the pointer) and bring back, window snapping (halves, quarters, thirds, maximize, next display), tabs, Stage Manager, editing (copy, paste, undo, find…), media keys, a volume slider that follows your fingers, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
+- **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize (the front window or the one under the pointer) and bring back, window snapping (halves, quarters, thirds, maximize, next display), tabs, editing (copy, paste, undo, find…), media keys, a volume slider that follows your fingers, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
 - **Actions page** (Advanced mode): every action with what it does and where you use it; attach one to a gesture from there.
 - **Per app:** give a gesture a different action in one app (Advanced mode).
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).

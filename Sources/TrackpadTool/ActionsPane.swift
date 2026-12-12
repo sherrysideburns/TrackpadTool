@@ -3,15 +3,15 @@ import SwiftUI
 
 // MARK: - Where actions are used
 
-/// One place an action is set: a gesture (in the normal setup, the Stage
-/// Manager setup or an app) or a keyboard shortcut.
+/// One place an action is set: a gesture (in the normal setup or an app)
+/// or a keyboard shortcut.
 struct ActionUse: Identifiable {
     let id: String
     let text: String
     let symbol: String
     /// nil for a keyboard shortcut.
     let gesture: Gesture?
-    /// nil = normal setup, Settings.stageScope, or an app's bundle identifier.
+    /// nil = normal setup, or an app's bundle identifier.
     let app: String?
 }
 
@@ -21,12 +21,6 @@ extension SettingsStore {
         var out: [ActionUse] = []
         for g in Gesture.allCases where isAvailable(g) && settings.bindings[g.key]?.kind == kind {
             out.append(ActionUse(id: "n-\(g.key)", text: g.fullTitle, symbol: g.symbol, gesture: g, app: nil))
-        }
-        if stageSetEnabled {
-            for g in Gesture.allCases where isAvailable(g) && settings.stageBindings[g.key]?.kind == kind {
-                out.append(ActionUse(id: "s-\(g.key)", text: "\(g.fullTitle), with Stage Manager on",
-                                     symbol: g.symbol, gesture: g, app: Settings.stageScope))
-            }
         }
         if isOn(.perAppGestures) {
             for entry in sortedApps {
@@ -46,7 +40,7 @@ extension SettingsStore {
     }
 
     /// Takes an action off a gesture: back to macOS default, or for an app
-    /// or the Stage Manager setup, back to following the normal setup.
+    /// back to following the normal setup.
     func removeUse(_ use: ActionUse) {
         guard let g = use.gesture else { return }
         if let app = use.app {
@@ -106,29 +100,19 @@ struct ActionOptions: View {
 /// What the Actions page shows; kept while you switch pages.
 final class ActionsPageState: ObservableObject {
     static let shared = ActionsPageState()
-    @Published var onlyUsed = false
-    /// Where "Attach" puts an action: "" = normal (all apps),
-    /// Settings.stageScope, or an app's bundle identifier.
-    @Published var scope = ""
-}
-
-private struct ActionEntry: Identifiable {
-    let kind: ActionKind
-    let uses: [ActionUse]
-    var id: String { kind.rawValue }
+    @Published var selected: ActionKind = .minimizeWindow
+    /// The gesture picker under "Add gesture" is open.
+    @Published var picking = false
 }
 
 private struct CategoryEntry: Identifiable {
     let category: ActionCategory
-    let rows: [ActionEntry]
+    let actions: [ActionKind]
     var id: String { category.rawValue }
 }
 
-private struct ScopeEntry: Identifiable {
-    let id: String
-    let title: String
-}
-
+/// Every action as a picture: click one to see it large, the gestures that
+/// run it, and to put it on another gesture.
 struct ActionsPane: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject var nav: NavigationModel
@@ -136,93 +120,56 @@ struct ActionsPane: View {
 
     var body: some View {
         let sections = self.sections
-        let scopes = self.scopes
-        VStack(spacing: 0) {
-            PaneHeader(title: "Actions",
-                       subtitle: "Every action, what it does and where you use it. Attach one to a gesture right here.")
-            Form {
-                Section {
-                    Toggle("Only show actions in use", isOn: $page.onlyUsed)
-                    if scopes.count > 1 {
-                        Picker("Attach for", selection: $page.scope) {
-                            ForEach(scopes) { s in
-                                Text(s.title).tag(s.id)
+        let selected = sections.contains { $0.actions.contains(page.selected) }
+            ? page.selected : (sections.first?.actions.first ?? .minimizeWindow)
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                PaneHeader(title: "Actions", subtitle: "Click an action to see what it does and which gestures run it.")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(sections) { section in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label(section.category.title, systemImage: section.category.symbol)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 130), spacing: 10)],
+                                          alignment: .leading, spacing: 10) {
+                                    ForEach(section.actions) { kind in
+                                        ActionCard(kind: kind, selected: kind == selected,
+                                                   uses: store.uses(of: kind).count) {
+                                            page.selected = kind
+                                            page.picking = false
+                                        }
+                                    }
+                                }
                             }
                         }
-                        .pickerStyle(.menu)
+                        Text(store.settings.advancedMode
+                             ? "Actions of switched-off modules aren't listed: turn them on in Modules."
+                             : "Actions of switched-off modules aren't listed.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                }
-                if sections.isEmpty {
-                    Section {
-                        Text("No actions in use yet. Turn off “Only show actions in use” to see them all.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.rows) { row in
-                            ActionRow(entry: row, scope: currentScope, onAttach: attach)
-                        }
-                    } header: {
-                        Label(section.category.title, systemImage: section.category.symbol)
-                    }
-                }
-                Section {
-                    Text(store.settings.advancedMode
-                         ? "Actions of switched-off modules aren't listed: turn them on in Modules."
-                         : "Actions of switched-off modules aren't listed, and Advanced mode (General) shows more.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 16)
                 }
             }
-            .formStyle(.grouped)
+            Divider()
+            ScrollView {
+                ActionDetail(kind: selected, nav: nav)
+                    .padding(18)
+            }
+            .frame(width: 320)
         }
-    }
-
-    /// The setup "Attach" changes; one that no longer exists falls back to normal.
-    private var currentScope: String? {
-        let s = page.scope
-        if s.isEmpty { return nil }
-        if s == Settings.stageScope { return store.stageSetEnabled ? s : nil }
-        guard store.settings.advancedMode, store.isOn(.perAppGestures), store.settings.apps[s] != nil else { return nil }
-        return s
-    }
-
-    private var scopes: [ScopeEntry] {
-        let perApp = store.settings.advancedMode && store.isOn(.perAppGestures)
-        var list = [ScopeEntry(id: "", title: perApp ? "All apps" : "Normal")]
-        if store.stageSetEnabled { list.append(ScopeEntry(id: Settings.stageScope, title: "While Stage Manager is on")) }
-        if perApp {
-            for entry in store.sortedApps { list.append(ScopeEntry(id: entry.id, title: entry.profile.name)) }
-        }
-        return list
     }
 
     private var sections: [CategoryEntry] {
         ActionCategory.allCases.compactMap { category in
-            let rows = category.actions.compactMap { kind -> ActionEntry? in
-                let uses = store.uses(of: kind)
-                let offered: Bool = {
-                    if let m = kind.module, !store.isOn(m) { return false }
-                    return store.settings.advancedMode || !kind.isAdvanced
-                }()
-                guard offered || !uses.isEmpty else { return nil }
-                if page.onlyUsed && uses.isEmpty { return nil }
-                return ActionEntry(kind: kind, uses: uses)
+            let actions = category.actions.filter { kind in
+                if !store.uses(of: kind).isEmpty { return true }
+                if let m = kind.module, !store.isOn(m) { return false }
+                return store.settings.advancedMode || !kind.isAdvanced
             }
-            return rows.isEmpty ? nil : CategoryEntry(category: category, rows: rows)
-        }
-    }
-
-    private func attach(_ kind: ActionKind, _ gesture: Gesture) {
-        let scope = currentScope
-        store.update(gesture, app: scope) { $0 = ActionConfig(kind: kind) }
-        Log.breadcrumb("Actions page: \(kind.title) → \(gesture.fullTitle)")
-        if kind.needsSetup {
-            // A shortcut to record or an app to choose: finish on the Gestures page.
-            nav.app = scope
-            nav.pane = .gestures
-        } else {
-            GlassHUD.shared.show(symbol: "checkmark.circle", text: "\(gesture.title): \(kind.title)")
+            return actions.isEmpty ? nil : CategoryEntry(category: category, actions: actions)
         }
     }
 
@@ -237,89 +184,219 @@ struct ActionsPane: View {
     }
 }
 
-private struct AttachItem: Identifiable {
-    let gesture: Gesture
-    let label: String
-    var id: String { gesture.rawValue }
-}
-
-private struct AttachGroup: Identifiable {
-    let group: GestureGroup
-    let items: [AttachItem]
-    var id: String { group.rawValue }
-}
-
-private struct ActionRow: View {
-    @EnvironmentObject var store: SettingsStore
-    let entry: ActionEntry
-    let scope: String?
-    let onAttach: (ActionKind, Gesture) -> Void
+/// A picture with the action's name; a blue count shows how many gestures run it.
+private struct ActionCard: View {
+    let kind: ActionKind
+    let selected: Bool
+    let uses: Int
+    let onTap: () -> Void
 
     var body: some View {
-        // Worked out before the menu, not inside it.
-        let groups = attachGroups
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.kind.title.replacingOccurrences(of: "…", with: ""))
-                    Text(ActionsPane.describe(entry.kind))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 4) {
+            ActionArt(kind: kind)
+                .frame(height: 58)
+            Text(kind.title.replacingOccurrences(of: "…", with: ""))
+                .font(.system(size: 11))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .top)
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 10)
+            .fill(selected ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: selected ? 2 : 1))
+        .overlay(alignment: .topTrailing) {
+            if uses > 0 {
+                Text("\(uses)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor))
+                    .padding(5)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .onTapGesture(perform: onTap)
+        .help(ActionsPane.describe(kind))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind.title)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// The chosen action: its picture, what it does, the gestures that run it
+/// (as pictures) and a picker to add one.
+private struct ActionDetail: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var page = ActionsPageState.shared
+    let kind: ActionKind
+    @ObservedObject var nav: NavigationModel
+
+    var body: some View {
+        let uses = store.uses(of: kind)
+        let choices = pickerGroups
+        VStack(alignment: .leading, spacing: 12) {
+            ActionArt(kind: kind)
+                .frame(maxWidth: .infinity)
+                .frame(height: 150)
+            Text(kind.title.replacingOccurrences(of: "…", with: ""))
+                .font(.system(size: 17, weight: .semibold))
+            Text(ActionsPane.describe(kind))
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if kind.hasOptions {
+                ActionOptions(kind: kind)
+            }
+            Divider()
+            Text("Gestures").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            if uses.isEmpty {
+                Text("No gesture runs this yet.").font(.callout).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(uses) { use in
+                        UseCell(use: use) { store.removeUse(use) }
+                    }
                 }
-                Spacer()
-                Menu("Attach") {
-                    ForEach(groups) { g in
-                        Menu(g.group.title) {
-                            ForEach(g.items) { item in
-                                Button(item.label) { onAttach(entry.kind, item.gesture) }
+            }
+            Button {
+                page.picking.toggle()
+            } label: {
+                Label(page.picking ? "Done" : "Add gesture", systemImage: page.picking ? "checkmark" : "plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.large)
+            if page.picking {
+                if choices.isEmpty {
+                    Text("No gesture in use fits this action.").font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(choices) { entry in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.group.title).font(.caption).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], alignment: .leading, spacing: 8) {
+                            ForEach(entry.gestures) { g in
+                                Button {
+                                    attach(g)
+                                } label: {
+                                    GestureCell(gesture: g, note: nowDoing(g))
+                                }
+                                .buttonStyle(.plain)
+                                .help(nowDoing(g).map { "Now: \($0)" } ?? "Not used yet")
                             }
                         }
                     }
                 }
-                .disabled(groups.isEmpty)
-                .help(groups.isEmpty ? "No gesture in use fits this action" : "Put this action on a gesture")
-                .fixedSize()
-            }
-            ForEach(entry.uses) { use in
-                HStack(spacing: 8) {
-                    Image(systemName: use.symbol)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 18)
-                    Text(use.text).font(.callout)
-                    Spacer()
-                    if use.gesture != nil {
-                        Button {
-                            store.removeUse(use)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.borderless)
-                        .help(use.app == nil ? "Set this gesture back to macOS default" : "Let this gesture follow your normal setup again")
-                    }
-                }
-                .padding(.leading, 4)
-            }
-            if entry.kind.hasOptions {
-                ActionOptions(kind: entry.kind)
-                    .padding(.leading, 4)
             }
         }
-        .padding(.vertical, 2)
     }
 
-    /// Gestures on the Gestures page that can run this action, with what
-    /// they do now.
-    private var attachGroups: [AttachGroup] {
+    /// Gestures (shown on the Gestures page) that can run this action and
+    /// don't already.
+    private var pickerGroups: [PickerGroup] {
         GestureGroup.allCases.compactMap { group in
             guard store.showsGroup(group) else { return nil }
-            let items = group.gestures.filter { entry.kind.fits($0) }.map { g -> AttachItem in
-                let stored = store.storedConfig(for: g, app: scope)
-                let now = (stored ?? store.globalConfig(for: g)).kind
-                if now == entry.kind { return AttachItem(gesture: g, label: "\(g.title) ✓") }
-                if now == .macDefault { return AttachItem(gesture: g, label: g.title) }
-                return AttachItem(gesture: g, label: "\(g.title) (now \(now.title.replacingOccurrences(of: "…", with: "")))")
-            }
-            return items.isEmpty ? nil : AttachGroup(group: group, items: items)
+            let list = group.gestures.filter { kind.fits($0) && store.globalConfig(for: $0).kind != kind }
+            return list.isEmpty ? nil : PickerGroup(group: group, gestures: list)
         }
+    }
+
+    /// What a gesture does now, or nil when it's still macOS's.
+    private func nowDoing(_ g: Gesture) -> String? {
+        let k = store.globalConfig(for: g).kind
+        return k == .macDefault ? nil : k.title.replacingOccurrences(of: "…", with: "")
+    }
+
+    private func attach(_ g: Gesture) {
+        if let current = nowDoing(g) {
+            let alert = NSAlert()
+            alert.messageText = "\(g.fullTitle) now does “\(current)”."
+            alert.informativeText = "Replace it with “\(kind.title.replacingOccurrences(of: "…", with: ""))”?"
+            alert.addButton(withTitle: "Replace")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        store.update(g, app: nil) { $0 = ActionConfig(kind: kind) }
+        Log.breadcrumb("Actions page: \(kind.title) → \(g.fullTitle)")
+        page.picking = false
+        if kind.needsSetup {
+            // A shortcut to record or an app to choose: finish on the Gestures page.
+            nav.app = nil
+            nav.pane = .gestures
+        }
+    }
+}
+
+private struct PickerGroup: Identifiable {
+    let group: GestureGroup
+    let gestures: [Gesture]
+    var id: String { group.rawValue }
+}
+
+/// A gesture that runs the action: its picture, its name, and × to take it off.
+private struct UseCell: View {
+    let use: ActionUse
+    let onRemove: () -> Void
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Group {
+                if let g = use.gesture {
+                    GestureArt(g)
+                } else {
+                    Image(systemName: "command")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(height: 46)
+            Text(use.text)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(alignment: .topTrailing) {
+            if use.gesture != nil {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(use.app == nil ? "Set this gesture back to macOS default" : "Let this gesture follow your normal setup again")
+                .padding(2)
+            }
+        }
+    }
+}
+
+/// A gesture to pick: its picture and name, plus what it does now.
+private struct GestureCell: View {
+    let gesture: Gesture
+    let note: String?
+
+    var body: some View {
+        VStack(spacing: 3) {
+            GestureArt(gesture)
+                .frame(height: 46)
+            Text(gesture.title)
+                .font(.system(size: 10))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            if let n = note {
+                Text(n)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+            }
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
+        .contentShape(Rectangle())
     }
 }

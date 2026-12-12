@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Short confirmation bubble (e.g. "Stage Manager on"), shown near the
+// Short confirmation bubble (e.g. "Volume 40 %"), shown near the
 // bottom of the screen for about a second.
 
 final class GlassHUD {

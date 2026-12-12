@@ -21,8 +21,6 @@ struct ProfileFile: Codable, Equatable {
     var bindings: [String: ActionConfig] = [:]
     var apps: [String: AppProfile] = [:]
     // Added in 0.6; older files simply don't have them.
-    var stageSetOn: Bool?
-    var stageBindings: [String: ActionConfig]?
     var cornerSizes: [String: CornerSize]?
     // Added in 0.7: the parts this combo holds; nil = a complete setup.
     var parts: [String]?
@@ -68,12 +66,48 @@ enum ProfileValidator {
         decoder.dateDecodingStrategy = .iso8601
         let file: ProfileFile
         do {
-            file = try decoder.decode(ProfileFile.self, from: data)
+            file = try decoder.decode(ProfileFile.self, from: withoutStageManager(data))
         } catch {
             throw ProfileError(reason: "This isn't a valid TrackpadTool profile, or it contains an action this version doesn't know.")
         }
         try validate(file)
         return sanitized(file)
+    }
+
+    /// Combo files from before 0.3 can hold Stage Manager parts and actions,
+    /// which TrackpadTool no longer has: they're left out, the rest imports.
+    static func withoutStageManager(_ data: Data) -> Data {
+        let removed: Set<String> = ["stageSwitcher", "previousStage", "toggleStageManager", "toggleStageStrip"]
+        guard var root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return data }
+        func keep(_ config: Any?) -> Bool {
+            guard let kind = (config as? [String: Any])?["kind"] as? String else { return true }
+            return !removed.contains(kind)
+        }
+        func cleanBindings(_ value: Any?) -> Any? {
+            guard let dict = value as? [String: Any] else { return value }
+            return dict.filter { keep($0.value) }
+        }
+        root["stageSetOn"] = nil
+        root["stageBindings"] = nil
+        if var modules = root["modules"] as? [String: Any] {
+            modules["stageManager"] = nil
+            root["modules"] = modules
+        }
+        if let parts = root["parts"] as? [Any] {
+            root["parts"] = parts.filter { ($0 as? String) != "stageManager" }
+        }
+        if let bindings = root["bindings"] { root["bindings"] = cleanBindings(bindings) }
+        if let apps = root["apps"] as? [String: Any] {
+            root["apps"] = apps.mapValues { app -> Any in
+                guard var a = app as? [String: Any] else { return app }
+                if let b = a["bindings"] { a["bindings"] = cleanBindings(b) }
+                return a
+            }
+        }
+        if let keys = root["keyShortcuts"] as? [Any] {
+            root["keyShortcuts"] = keys.filter { keep(($0 as? [String: Any])?["action"]) }
+        }
+        return (try? JSONSerialization.data(withJSONObject: root)) ?? data
     }
 
     static func validate(_ f: ProfileFile) throws {
@@ -91,7 +125,6 @@ enum ProfileValidator {
         let moduleKeys = Set(ModuleID.allCases.map(\.rawValue))
         if let bad = f.modules.keys.first(where: { !moduleKeys.contains($0) }) { try fail("Unknown module “\(bad.prefix(40))”.") }
         try checkBindings(f.bindings)
-        try checkBindings(f.stageBindings ?? [:])
         let partKeys = Set(ComboPart.allCases.map(\.rawValue))
         if let bad = f.parts?.first(where: { !partKeys.contains($0) }) {
             try fail("Unknown combo part “\(bad.prefix(40))”.")
@@ -176,7 +209,6 @@ enum ProfileValidator {
             return k
         }
         f.bindings = f.bindings.mapValues(clean)
-        f.stageBindings = f.stageBindings?.mapValues(clean)
         f.apps = f.apps.mapValues { app in
             var a = app
             a.path = nil
@@ -197,7 +229,6 @@ struct Preset: Identifiable {
     /// nil = a complete setup; otherwise only these parts.
     var parts: [ComboPart]? = nil
     var cornerSize: CornerSize? = nil
-    var stageBindings: [Gesture: ActionKind] = [:]
 
     var file: ProfileFile {
         var f = ProfileFile(name: name, note: summary, createdWith: AppInfo.version)
@@ -205,10 +236,6 @@ struct Preset: Identifiable {
         for (g, k) in bindings { f.bindings[g.key] = ActionConfig(kind: k) }
         if let size = cornerSize {
             f.cornerSizes = Dictionary(uniqueKeysWithValues: Corner.allCases.map { ($0.rawValue, size) })
-        }
-        if !stageBindings.isEmpty {
-            f.stageSetOn = true
-            f.stageBindings = Dictionary(uniqueKeysWithValues: stageBindings.map { ($0.key.key, ActionConfig(kind: $0.value)) })
         }
         if let parts = parts { return f.keeping(Set(parts)) }
         return f
@@ -232,12 +259,6 @@ struct Preset: Identifiable {
                           .fourSwipeLeft: .windowSwitcher, .fourSwipeRight: .windowSwitcher,
                           .fourSwipeDown: .hideAllApps, .fourSwipeUp: .restoreHiddenApps,
                           .threeClick: .middleClick, .tipTapLeft: .previousTab, .tipTapRight: .nextTab]),
-        Preset(id: "stage", name: "Stage Manager",
-               summary: "Three fingers left/right switch apps; four fingers flip stages, turn Stage Manager on/off (up) and show or hide the recent apps (down).",
-               bindings: [.threeSwipeLeft: .windowSwitcher, .threeSwipeRight: .windowSwitcher,
-                          .fourSwipeLeft: .stageSwitcher, .fourSwipeRight: .stageSwitcher,
-                          .fourSwipeUp: .toggleStageManager, .fourSwipeDown: .toggleStageStrip,
-                          .threeClick: .middleClick, .tipTapLeft: .previousTab, .tipTapRight: .nextTab]),
         Preset(id: "minimal", name: "Minimal",
                summary: "Leaves macOS's own gestures alone. Only adds a three-finger middle click and TipTap to switch tabs.",
                bindings: [.threeClick: .middleClick, .tipTapLeft: .previousTab, .tipTapRight: .nextTab]),
@@ -251,12 +272,7 @@ struct Preset: Identifiable {
                summary: "Four fingers left/right snap the front window to a half, up maximizes or restores it, down minimizes it.",
                bindings: [.fourSwipeLeft: .snapLeft, .fourSwipeRight: .snapRight,
                           .fourSwipeUp: .toggleMaximizeWindow, .fourSwipeDown: .minimizeWindow],
-               parts: [.fourFingers]),
-        Preset(id: "stage-flow", name: "Stage Manager flow",
-               summary: "Only while Stage Manager is on: three fingers left/right flip stages, up shows or hides the recent apps, down jumps back to the last stage.",
-               parts: [.stageManager],
-               stageBindings: [.threeSwipeLeft: .stageSwitcher, .threeSwipeRight: .stageSwitcher,
-                               .threeSwipeUp: .toggleStageStrip, .threeSwipeDown: .previousStage])
+               parts: [.fourFingers])
     ]
 }
 
@@ -358,8 +374,6 @@ final class ProfileManager: ObservableObject {
         var f = ProfileFile(name: name, note: note, createdWith: AppInfo.version, created: Date())
         f.modules = s.modules
         f.bindings = s.bindings.mapValues(Self.portable)
-        f.stageSetOn = s.stageSetOn
-        f.stageBindings = s.stageBindings.mapValues(Self.portable)
         f.cornerSizes = s.cornerSizes
         f.apps = s.apps.mapValues { app in
             AppProfile(name: app.name, path: nil, bindings: app.bindings.mapValues(Self.portable))
@@ -510,8 +524,6 @@ final class ProfileManager: ObservableObject {
         var s = store.settings
         if !keepRest {
             s.bindings = [:]
-            s.stageSetOn = false
-            s.stageBindings = [:]
             s.cornerSizes = [:]
             s.apps = [:]
             s.keyShortcuts = []
@@ -520,9 +532,6 @@ final class ProfileManager: ObservableObject {
         let parts = f.partSet
         for part in parts {
             switch part {
-            case .stageManager:
-                s.stageSetOn = f.stageSetOn ?? !(f.stageBindings ?? [:]).isEmpty
-                s.stageBindings = (f.stageBindings ?? [:]).mapValues(Self.localized)
             case .shortcuts:
                 s.keyShortcuts = (f.keyShortcuts ?? []).map { k in
                     var k = k
@@ -638,7 +647,6 @@ final class ProfileManager: ObservableObject {
             }
         }
         scan(f.bindings, where: "")
-        scan(f.stageBindings ?? [:], where: " with Stage Manager on")
         for (_, app) in f.apps.sorted(by: { $0.key < $1.key }) { scan(app.bindings, where: " in \(app.name)") }
         for k in f.keyShortcuts ?? [] where k.action.kind != .macDefault {
             if let s = k.shortcut { out.append("Keyboard \(s.display), in every app: \(k.action.readable)") }
@@ -723,9 +731,6 @@ enum CheatSheet {
         if let note = f.note, !note.isEmpty { body += "<p>\(esc(note))</p>" }
         body += "<p class=muted>\(esc(f.contentsSummary))</p>"
         body += "<h2>All apps</h2>" + rows(f.bindings)
-        if isOn(.stageManager), f.stageSetOn == true, let stage = f.stageBindings, !stage.isEmpty {
-            body += "<h2>While Stage Manager is on</h2><p class=muted>These replace the gestures above while Stage Manager is on.</p>" + rows(stage)
-        }
         if isOn(.perAppGestures) {
             for (_, app) in f.apps.sorted(by: { $0.value.name < $1.value.name }) where !app.bindings.isEmpty {
                 body += "<h2>In \(esc(app.name))</h2><p class=muted>These replace the all-apps setup in this app.</p>" + rows(app.bindings)

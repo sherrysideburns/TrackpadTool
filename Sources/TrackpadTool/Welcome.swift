@@ -23,7 +23,7 @@ enum StartingSetup: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .windowsStyle:
-            return "Three fingers down hides all apps, up brings them back, left or right switches apps like ⌘Tab. Four fingers work Stage Manager, and TipTap switches tabs."
+            return "Three fingers down hides all apps, up brings them back, left or right switches apps like ⌘Tab, and TipTap switches tabs."
         case .empty:
             return "Every gesture keeps doing what macOS does. Pick the actions you want yourself."
         }

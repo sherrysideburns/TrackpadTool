@@ -487,10 +487,6 @@ struct ImportRow: Hashable {
         var out: [ImportRow] = []
         for part in f.orderedParts {
             switch part {
-            case .stageManager:
-                for g in Gesture.allCases {
-                    if let c = f.stageBindings?[g.key] { out.append(ImportRow("With Stage Manager on · \(g.fullTitle)", c.readable)) }
-                }
             case .perApp:
                 for (id, app) in f.apps.sorted(by: { $0.value.name < $1.value.name }) {
                     let waiting = AppPresence.isInstalled(id) ? "" : " (waits until installed)"

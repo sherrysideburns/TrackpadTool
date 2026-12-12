@@ -3,7 +3,7 @@ import AppKit
 /// A combo (saved or shared setup) is made of parts. You choose which parts
 /// go into an exported combo, and which parts of a combo to use.
 enum ComboPart: String, CaseIterable, Identifiable, Codable {
-    case threeFingers, fourFingers, tipTap, edgeSwipes, cornerClicks, forcePress, stageManager, perApp, shortcuts
+    case threeFingers, fourFingers, tipTap, edgeSwipes, cornerClicks, forcePress, perApp, shortcuts
 
     var id: String { rawValue }
 
@@ -15,7 +15,6 @@ enum ComboPart: String, CaseIterable, Identifiable, Codable {
         case .edgeSwipes: return "Edge swipes"
         case .cornerClicks: return "Corner clicks"
         case .forcePress: return "Force press"
-        case .stageManager: return "Stage Manager"
         case .perApp: return "Per-app setups"
         case .shortcuts: return "Keyboard shortcuts"
         }
@@ -29,14 +28,13 @@ enum ComboPart: String, CaseIterable, Identifiable, Codable {
         case .edgeSwipes: return "rectangle.portrait.and.arrow.right"
         case .cornerClicks: return "square.dashed"
         case .forcePress: return "hand.point.up.braille"
-        case .stageManager: return "squares.leading.rectangle"
         case .perApp: return "app.badge"
         case .shortcuts: return "command"
         }
     }
 
-    /// The gestures this part holds (Stage Manager and per-app parts hold
-    /// their own copies of any gesture).
+    /// The gestures this part holds (the per-app part holds its own copies
+    /// of any gesture).
     var group: GestureGroup? {
         switch self {
         case .threeFingers: return .threeFingers
@@ -45,7 +43,7 @@ enum ComboPart: String, CaseIterable, Identifiable, Codable {
         case .edgeSwipes: return .edgeSwipes
         case .cornerClicks: return .cornerClicks
         case .forcePress: return .forcePress
-        case .stageManager, .perApp, .shortcuts: return nil
+        case .perApp, .shortcuts: return nil
         }
     }
 
@@ -54,7 +52,6 @@ enum ComboPart: String, CaseIterable, Identifiable, Codable {
     /// The module that makes this kind of gesture or setup work.
     var module: ModuleID? {
         switch self {
-        case .stageManager: return .stageManager
         case .perApp: return .perAppGestures
         case .shortcuts: return nil
         default: return group?.module
@@ -72,7 +69,6 @@ extension ProfileFile {
             return Set(parts.compactMap(ComboPart.init(rawValue:)))
         }
         var set = Set(ComboPart.allCases.filter { $0.group != nil })
-        if stageSetOn == true || !(stageBindings ?? [:]).isEmpty { set.insert(.stageManager) }
         if !apps.isEmpty { set.insert(.perApp) }
         if !(keyShortcuts ?? []).isEmpty { set.insert(.shortcuts) }
         return set
@@ -87,8 +83,6 @@ extension ProfileFile {
     /// How many gestures (or apps) a part sets.
     func count(_ part: ComboPart) -> Int {
         switch part {
-        case .stageManager:
-            return (stageBindings ?? [:]).count
         case .perApp:
             return apps.count
         case .shortcuts:
@@ -102,7 +96,6 @@ extension ProfileFile {
         if count(part) > 0 { return true }
         switch part {
         case .cornerClicks: return !(cornerSizes ?? [:]).isEmpty
-        case .stageManager: return stageSetOn == true
         default: return false
         }
     }
@@ -114,7 +107,7 @@ extension ProfileFile {
         for part in partSet where hasContent(part) {
             if let m = part.module { needed.insert(m) }
         }
-        var configs = Array(bindings.values) + Array((stageBindings ?? [:]).values)
+        var configs = Array(bindings.values)
         for app in apps.values { configs += Array(app.bindings.values) }
         configs += (keyShortcuts ?? []).map(\.action)
         for c in configs where c.kind != .macDefault {
@@ -130,10 +123,6 @@ extension ProfileFile {
         let gestureKeys = Set(keep.flatMap { $0.gestures.map(\.key) })
         f.bindings = bindings.filter { gestureKeys.contains($0.key) }
         f.cornerSizes = keep.contains(.cornerClicks) ? cornerSizes : nil
-        if !keep.contains(.stageManager) {
-            f.stageSetOn = nil
-            f.stageBindings = nil
-        }
         if !keep.contains(.perApp) { f.apps = [:] }
         if !keep.contains(.shortcuts) { f.keyShortcuts = nil }
         f.parts = ComboPart.allCases.filter { keep.contains($0) }.map(\.rawValue)
@@ -156,8 +145,6 @@ extension ProfileFile {
             let n = count(part)
             let sizes = (cornerSizes ?? [:]).isEmpty ? "" : ", sizes"
             return "\(part.title) (\(n)\(sizes))"
-        case .stageManager:
-            return "\(part.title) (\(count(part)) gesture\(count(part) == 1 ? "" : "s"))"
         default:
             return "\(part.title) (\(count(part)))"
         }

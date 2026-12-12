@@ -280,7 +280,6 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
     case windowControl
     case windowSnapping
     case tabs
-    case stageManager
     case shortcutsAndApps
     case editing
     case media
@@ -299,7 +298,7 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
 
     var kind: ModuleKind {
         switch self {
-        case .windowControl, .windowSnapping, .tabs, .stageManager, .shortcutsAndApps, .editing, .media, .screenshots,
+        case .windowControl, .windowSnapping, .tabs, .shortcutsAndApps, .editing, .media, .screenshots,
              .macControls, .middleClick: return .actions
         case .threeFingers, .fourFingers, .tipTap, .edgeSwipes, .cornerClicks, .forcePress: return .gestures
         case .perAppGestures: return .features
@@ -311,7 +310,6 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
         case .windowControl: return "Window control"
         case .windowSnapping: return "Window snapping"
         case .tabs: return "Tabs"
-        case .stageManager: return "Stage Manager"
         case .shortcutsAndApps: return "Shortcuts and apps"
         case .editing: return "Editing"
         case .media: return "Media"
@@ -333,7 +331,6 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
         case .windowControl: return "Hide everything, bring it back, switch apps like ⌘Tab, and minimize windows or bring them all back."
         case .windowSnapping: return "Snap the front window to a half, a quarter or the full screen, like Windows Snap, or maximize every window."
         case .tabs: return "Next, previous, new, close and reopen tabs in browsers, Finder and most apps."
-        case .stageManager: return "Turn Stage Manager on or off, flip between stages, and show or hide the recent apps strip."
         case .shortcutsAndApps: return "Run any keyboard shortcut, open an app, or bring up Force Quit."
         case .editing: return "Copy, paste, undo, find, save, jump through text and emoji, in any app."
         case .media: return "Play or pause, skip tracks and change the volume, like the media keys on your keyboard, or slide the volume with your fingers."
@@ -355,7 +352,6 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
         case .windowControl: return "rectangle.on.rectangle"
         case .windowSnapping: return "rectangle.split.2x1"
         case .tabs: return "square.on.square"
-        case .stageManager: return "squares.leading.rectangle"
         case .shortcutsAndApps: return "keyboard"
         case .editing: return "doc.on.clipboard"
         case .media: return "playpause"
@@ -407,11 +403,6 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case centerWindow, restoreWindowSize, moveToNextDisplay
     // Tabs
     case nextTab, previousTab, newTab, closeTab, reopenTab
-    // Stage Manager
-    case stageSwitcher
-    case previousStage
-    case toggleStageManager
-    case toggleStageStrip
     // Shortcuts and apps
     case keyboardShortcut
     case openApp
@@ -469,10 +460,6 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .newTab: return "New tab"
         case .closeTab: return "Close tab"
         case .reopenTab: return "Reopen closed tab"
-        case .stageSwitcher: return "Stage switcher"
-        case .previousStage: return "Previous stage"
-        case .toggleStageManager: return "Turn Stage Manager on/off"
-        case .toggleStageStrip: return "Show/hide recent apps strip"
         case .keyboardShortcut: return "Keyboard shortcut…"
         case .openApp: return "Open app…"
         case .forceQuit: return "Force Quit window"
@@ -581,7 +568,6 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
              .snapRightTwoThirds, .maximizeWindow, .toggleMaximizeWindow, .maximizeAllWindows, .centerWindow,
              .restoreWindowSize, .moveToNextDisplay: return .windowSnapping
         case .nextTab, .previousTab, .newTab, .closeTab, .reopenTab: return .tabs
-        case .stageSwitcher, .previousStage, .toggleStageManager, .toggleStageStrip: return .stageManager
         case .keyboardShortcut, .openApp, .forceQuit: return .shortcutsAndApps
         case .middleClick: return .middleClick
         case .copy, .paste, .cut, .undo, .redo, .pasteWithoutFormatting, .selectAll,
@@ -598,7 +584,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     /// Only offered in Advanced mode (an action already chosen always shows).
     var isAdvanced: Bool {
         switch self {
-        case .newTab, .closeTab, .reopenTab, .previousStage,
+        case .newTab, .closeTab, .reopenTab,
              .keyboardShortcut, .openApp, .forceQuit,
              .cut, .undo, .redo, .pasteWithoutFormatting, .selectAll, .nextTrack, .previousTrack,
              .findNext, .newDocument, .deleteWord, .lineStart, .lineEnd, .documentStart, .documentEnd,
@@ -629,12 +615,12 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var needsSetup: Bool { self == .keyboardShortcut || self == .openApp }
 
     /// Actions that open a switcher you browse while your fingers stay down.
-    var isSwitcher: Bool { self == .windowSwitcher || self == .stageSwitcher }
+    var isSwitcher: Bool { self == .windowSwitcher }
 
     /// Actions that work without Accessibility permission.
     var worksWithoutAccessibility: Bool {
         switch self {
-        case .macDefault, .doNothing, .hideAllApps, .restoreHiddenApps, .openApp, .toggleStageManager, .toggleStageStrip,
+        case .macDefault, .doNothing, .hideAllApps, .restoreHiddenApps, .openApp,
              .missionControl, .appExpose, .showDesktop, .launchpad, .volumeSlider:
             return true
         default:
@@ -649,7 +635,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 /// Separate from modules: a module switches actions on or off, a category
 /// only decides where an action is listed.
 enum ActionCategory: String, CaseIterable, Identifiable {
-    case windows, snapping, apps, tabs, editing, media, screenshots, spaces, stageManager, other
+    case windows, snapping, apps, tabs, editing, media, screenshots, spaces, other
 
     var id: String { rawValue }
 
@@ -663,7 +649,6 @@ enum ActionCategory: String, CaseIterable, Identifiable {
         case .media: return "Media"
         case .screenshots: return "Screenshots"
         case .spaces: return "Mission Control & Spaces"
-        case .stageManager: return "Stage Manager"
         case .other: return "Other"
         }
     }
@@ -678,7 +663,6 @@ enum ActionCategory: String, CaseIterable, Identifiable {
         case .media: return "playpause"
         case .screenshots: return "camera.viewfinder"
         case .spaces: return "rectangle.3.group"
-        case .stageManager: return "squares.leading.rectangle"
         case .other: return "ellipsis.circle"
         }
     }
@@ -707,7 +691,6 @@ extension ActionKind {
              .screenshotScreenToClipboard, .screenshotToolbar: return .screenshots
         case .missionControl, .appExpose, .showDesktop, .launchpad, .previousSpace, .nextSpace,
              .spotlight, .lockScreen: return .spaces
-        case .stageSwitcher, .previousStage, .toggleStageManager, .toggleStageStrip: return .stageManager
         case .keyboardShortcut, .middleClick: return .other
         }
     }
@@ -831,9 +814,6 @@ enum AppInfo {
 struct Settings: Codable, Equatable {
     /// Bumped when saved settings need a one-time change on upgrade.
     static let currentVersion = 3
-    /// Scope key used where an app identifier is expected, for the
-    /// gestures that apply while Stage Manager is on.
-    static let stageScope = "@stage"
 
     var version: Int = Settings.currentVersion
     var enabled: Bool = true
@@ -846,10 +826,6 @@ struct Settings: Codable, Equatable {
     var advancedMode: Bool = false
     /// Corner size per trackpad corner; missing = medium.
     var cornerSizes: [String: CornerSize] = [:]
-    /// Use a separate gesture setup while Stage Manager is on.
-    var stageSetOn: Bool = false
-    /// Gestures that differ while Stage Manager is on; missing = same as normal.
-    var stageBindings: [String: ActionConfig] = [:]
     /// How hard a force press has to be.
     var forceStrength: ForceStrength = .medium
     /// Trackpad pressure at which macOS gives its force-click buzz, measured
@@ -880,7 +856,6 @@ struct Settings: Codable, Equatable {
         s.bindings[Gesture.threeSwipeUp.key] = ActionConfig(kind: .restoreHiddenApps)
         s.bindings[Gesture.threeSwipeLeft.key] = ActionConfig(kind: .windowSwitcher)
         s.bindings[Gesture.threeSwipeRight.key] = ActionConfig(kind: .windowSwitcher)
-        s.addStageManagerDefaults()
         s.addTipTapDefaults()
         return s
     }
@@ -890,15 +865,6 @@ struct Settings: Codable, Equatable {
         var s = Settings()
         for m in ModuleID.allCases { s.modules[m.rawValue] = m.defaultOn }
         return s
-    }
-
-    /// Puts the Stage Manager actions on four-finger swipes that are still unused.
-    mutating func addStageManagerDefaults() {
-        modules[ModuleID.stageManager.rawValue] = true
-        setIfUnused(.fourSwipeLeft, .stageSwitcher)
-        setIfUnused(.fourSwipeRight, .stageSwitcher)
-        setIfUnused(.fourSwipeUp, .toggleStageManager)
-        setIfUnused(.fourSwipeDown, .toggleStageStrip)
     }
 
     /// TipTap left/right switch tabs.
@@ -918,12 +884,8 @@ struct Settings: Codable, Equatable {
             changed = true
         }
         if version < 3 {
-            // 0.6: Advanced mode, corner sizes, Stage Manager gestures (all start off/default).
+            // 0.6: Advanced mode, corner sizes (all start off/default).
             version = 3
-            changed = true
-        }
-        if modules[ModuleID.stageManager.rawValue] == nil {
-            addStageManagerDefaults()
             changed = true
         }
         for m in ModuleID.allCases where modules[m.rawValue] == nil {
@@ -954,8 +916,6 @@ struct Settings: Codable, Equatable {
         apps = (try c.decodeIfPresent([String: Lossy<AppProfile>].self, forKey: .apps) ?? [:]).compactMapValues(\.value)
         advancedMode = try c.decodeIfPresent(Bool.self, forKey: .advancedMode) ?? false
         cornerSizes = (try? c.decodeIfPresent([String: CornerSize].self, forKey: .cornerSizes)) ?? [:]
-        stageSetOn = try c.decodeIfPresent(Bool.self, forKey: .stageSetOn) ?? false
-        stageBindings = (try c.decodeIfPresent([String: Lossy<ActionConfig>].self, forKey: .stageBindings) ?? [:]).compactMapValues(\.value)
         forceStrength = (try? c.decodeIfPresent(ForceStrength.self, forKey: .forceStrength)) ?? .medium
         forceCalibration = try? c.decodeIfPresent(Float.self, forKey: .forceCalibration)
         windowGap = (try? c.decodeIfPresent(Double.self, forKey: .windowGap)) ?? 0
@@ -1022,12 +982,6 @@ extension ActionConfig {
         case .newTab: return "Opens a new tab (⌘T)."
         case .closeTab: return "Closes the current tab (⌘W); with no tabs, the window."
         case .reopenTab: return "Reopens the tab you closed last (⌘⇧T), in browsers."
-        case .stageSwitcher:
-            return clickLike ? "Jumps back to the Stage Manager stage you used before."
-                             : "Shows your Stage Manager stages: keep your fingers down and move to browse, lift them to switch."
-        case .previousStage: return "Jumps back to the Stage Manager stage you used last."
-        case .toggleStageManager: return "Turns Stage Manager on or off."
-        case .toggleStageStrip: return "Shows or hides the recent apps on the left while Stage Manager is on."
         case .keyboardShortcut:
             return shortcut.map { "Presses \($0.display) for you, as if you typed it." } ?? "Presses a keyboard shortcut (none recorded yet)."
         case .openApp:
@@ -1099,16 +1053,12 @@ extension Settings {
         cornerSizes[corner.rawValue] ?? .medium
     }
 
-    /// The Stage Manager gesture setup is switched on.
-    var stageSetEnabled: Bool { isOn(.stageManager) && stageSetOn }
-
-    /// The action a gesture runs in an app (nil = no app known), with the
-    /// Stage Manager setup applied when `stage` is true. Order: the app's
-    /// own setup, then the Stage Manager setup, then the normal setup.
-    func resolve(_ gesture: Gesture, app: String?, stage: Bool) -> ActionConfig {
+    /// The action a gesture runs in an app (nil = no app known): the app's
+    /// own setup when it has one, otherwise the normal setup.
+    func resolve(_ gesture: Gesture, app: String?) -> ActionConfig {
         guard isAvailable(gesture) else { return .macDefault }
-        var c = (stage ? stageBindings[gesture.key] : nil) ?? bindings[gesture.key] ?? .macDefault
-        if isOn(.perAppGestures), let app = app, app != Settings.stageScope,
+        var c = bindings[gesture.key] ?? .macDefault
+        if isOn(.perAppGestures), let app = app,
            let override = self.apps[app]?.bindings[gesture.key] {
             c = override
         }

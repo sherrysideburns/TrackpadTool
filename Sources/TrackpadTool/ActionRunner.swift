@@ -189,12 +189,6 @@ final class ActionRunner {
             Dock.openLaunchpad()
         case .playPause, .nextTrack, .previousTrack, .volumeUp, .volumeDown, .mute:
             if let key = config.kind.mediaKey { postMediaKey(key) }
-        case .stageSwitcher, .previousStage:
-            WindowSwitcher.shared.quickSwitch(mode: .apps)
-        case .toggleStageManager:
-            StageManager.toggle()
-        case .toggleStageStrip:
-            StageManager.toggleStrip()
         case .keyboardShortcut:
             if let s = config.shortcut { post(keyCode: s.keyCode, flags: s.flags) }
         case .openApp:
