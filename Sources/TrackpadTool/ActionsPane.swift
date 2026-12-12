@@ -144,10 +144,6 @@ struct ActionsPane: View {
                                 }
                             }
                         }
-                        Text(store.settings.advancedMode
-                             ? "Actions of switched-off modules aren't listed: turn them on in General › Modules."
-                             : "Actions of switched-off modules aren't listed.")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 28)
                     .padding(.vertical, 16)
@@ -166,7 +162,6 @@ struct ActionsPane: View {
         ActionCategory.allCases.compactMap { category in
             let actions = category.actions.filter { kind in
                 if !store.uses(of: kind).isEmpty { return true }
-                if let m = kind.module, !store.isOn(m) { return false }
                 return store.settings.advancedMode || !kind.isAdvanced
             }
             return actions.isEmpty ? nil : CategoryEntry(category: category, actions: actions)

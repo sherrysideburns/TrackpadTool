@@ -853,6 +853,8 @@ struct Settings: Codable, Equatable {
     var hiddenTiles: [String] = []
     /// The combo files of earlier versions were turned into tiles once.
     var oldComboFilesMoved = false
+    /// The Modules switches are gone: every module was switched on once.
+    var allModulesSwitchedOn = false
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -934,6 +936,7 @@ struct Settings: Codable, Equatable {
         userCombos = ((try? c.decodeIfPresent([Lossy<UserCombo>].self, forKey: .userCombos)) ?? []).compactMap(\.value)
         hiddenTiles = (try? c.decodeIfPresent([String].self, forKey: .hiddenTiles)) ?? []
         oldComboFilesMoved = (try? c.decodeIfPresent(Bool.self, forKey: .oldComboFilesMoved)) ?? false
+        allModulesSwitchedOn = (try? c.decodeIfPresent(Bool.self, forKey: .allModulesSwitchedOn)) ?? false
     }
 }
 

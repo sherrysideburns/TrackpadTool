@@ -135,7 +135,7 @@ private struct ComboRowView: View {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
             if on, let m = current, store.ignoredActions(m) {
-                Label("Some of these actions are switched off in General › Modules (Advanced).", systemImage: "exclamationmark.triangle")
+                Label("Some of these actions are switched off. Choose the tile again to switch them on.", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
             }
         }

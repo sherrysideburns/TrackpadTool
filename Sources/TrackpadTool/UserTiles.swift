@@ -236,6 +236,17 @@ extension SettingsStore {
         }
     }
 
+    /// Once: every module on, since there are no Modules switches any more
+    /// to turn one back on.
+    func switchAllModulesOnOnce() {
+        guard !settings.allModulesSwitchedOn else { return }
+        var s = settings
+        for m in ModuleID.allCases { s.modules[m.rawValue] = true }
+        s.allModulesSwitchedOn = true
+        settings = s
+        Log.breadcrumb("Every module switched on (Modules page removed)")
+    }
+
     /// Once: the combo files of earlier versions become tiles of your own
     /// (saved) or imported ones. The files themselves stay where they are.
     func moveOldComboFiles() {

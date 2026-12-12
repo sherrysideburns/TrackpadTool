@@ -103,7 +103,7 @@ struct SettingsView: View {
     @ObservedObject private var nav = NavigationModel.shared
 
     /// Permissions are part of General.
-    /// Settings, Modules and Permissions live on the General page.
+    /// Settings and Permissions live on the General page (Modules is gone).
     private func listed(_ p: Pane) -> Bool { p != .permissions && p != .gestureSettings && p != .modules }
 
     /// The page to show: an Advanced page falls back to Combos when Advanced
@@ -503,55 +503,6 @@ struct GestureRow: View {
     }
 }
 
-// MARK: - Modules
-
-/// The modules (Advanced), shown on the General page.
-struct ModulesSections: View {
-    @EnvironmentObject var store: SettingsStore
-
-    var body: some View {
-        ForEach(ModuleKind.allCases, id: \.self) { kind in
-            let modules = ModuleID.allCases.filter { $0.kind == kind }
-            if !modules.isEmpty {
-                Section {
-                    ForEach(modules) { module in
-                        moduleRow(module)
-                    }
-                } header: {
-                    Text(kind == ModuleKind.allCases.first ? "Modules · " + kind.title : kind.title)
-                } footer: {
-                    Text(kind.hint).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private func moduleRow(_ module: ModuleID) -> some View {
-        Toggle(isOn: Binding(
-            get: { store.isOn(module) },
-            set: { store.setModule(module, on: $0) }
-        )) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: module.symbol)
-                    .font(.system(size: 16))
-                    .frame(width: 28, height: 28)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(module.title).fontWeight(.semibold)
-                    Text(module.summary).font(.caption).foregroundStyle(.secondary)
-                    if !module.actions.isEmpty {
-                        Text(module.actions.map { $0.title.replacingOccurrences(of: "…", with: "") }
-                                .joined(separator: " · "))
-                            .font(.caption2).foregroundStyle(.tertiary)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-        }
-        .toggleStyle(.switch)
-    }
-}
-
 // MARK: - Permissions
 
 /// Permissions, shown on the General page.
@@ -634,9 +585,6 @@ struct GeneralPane: View {
                     }
                 }
                 GestureSettingsSections(nav: nav, conflicts: conflicts)
-                if store.settings.advancedMode {
-                    ModulesSections()
-                }
                 PermissionsSections(status: status)
                 Section {
                     Button("Restore the default setup") { store.resetToDefaults() }
