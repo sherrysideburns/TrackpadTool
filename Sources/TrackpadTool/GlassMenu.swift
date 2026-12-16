@@ -281,7 +281,11 @@ struct GlassMenuView: View {
             }
             if state.advanced {
                 // Advanced mode: every gesture, on glass under its row.
+                // Its own glass layer, so the bubbles stay inside the scroll
+                // area (not over the top bar or the buttons) and only this
+                // part is redrawn while scrolling.
                 ScrollView(.vertical, showsIndicators: false) {
+                    GlassGroup(spacing: gap) {
                     VStack(spacing: gap) {
                         ForEach(MoveRow.allCases) { row in
                             GlassComboRow(row: row, contentShown: state.contentShown, glass: glass,
@@ -291,9 +295,18 @@ struct GlassMenuView: View {
                             gestureGlass(title: group.title, group.gestures.filter { !inRows.contains($0) })
                         }
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 12)
+                    }
                 }
                 .frame(width: listWidth, height: advancedScrollHeight)
+                .clipped()
+                // Soft edges, like Apple's scroll edge effect.
+                .mask(LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.035),
+                    .init(color: .black, location: 0.965),
+                    .init(color: .clear, location: 1)
+                ], startPoint: .top, endPoint: .bottom))
             } else {
                 ForEach(MoveRow.allCases) { row in
                     GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
