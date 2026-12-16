@@ -37,7 +37,7 @@ final class GlassMenuController {
     /// Advanced mode for the list of every gesture.
     static func size(advanced: Bool) -> NSSize {
         advanced ? NSSize(width: 370 + glassMargin * 2, height: 640)
-                 : NSSize(width: 286 + glassMargin * 2, height: 620)
+                 : NSSize(width: listWidth + glassMargin * 2, height: 740)
     }
 
     private var window: GlassMenuWindow?
@@ -169,6 +169,8 @@ private let unit: CGFloat = 64
 private let gap: CGFloat = 10
 private let wide: CGFloat = unit * 2 + gap          // 138
 private let full: CGFloat = unit * 4 + gap * 3      // 286
+/// The menu with its rows, like the Combos page.
+let listWidth: CGFloat = 420
 
 struct GlassMenuView: View {
     @EnvironmentObject var store: SettingsStore
@@ -202,6 +204,77 @@ struct GlassMenuView: View {
 
     @ViewBuilder
     private var tilesOrPanel: some View {
+        comboRows
+    }
+
+    // MARK: Rows, like the Combos page
+
+    /// The top bar, a glass tile per row (title, the gesture picture as its
+    /// switch, its tiles to pick right there) and the round buttons.
+    private var comboRows: some View {
+        VStack(spacing: gap) {
+            HStack(spacing: gap) {
+                header.frame(maxWidth: .infinity)
+                comboBar
+            }
+            ForEach(MoveRow.allCases) { row in
+                GlassComboRow(row: row, contentShown: state.contentShown)
+                    .glassEntrance(materialize: true)
+                    .glassMorph("row.\(row.rawValue)", in: glass)
+            }
+            HStack(spacing: gap) {
+                roundButton("Settings", symbol: "gearshape", id: "settings") { openSettings() }
+                roundButton("Calibrate force press", symbol: "hand.point.up.braille", id: "calibrate") {
+                    GlassMenuController.shared.close()
+                    (NSApp.delegate as? AppDelegate)?.showCalibration()
+                }
+                roundButton("Advanced mode", symbol: "slider.horizontal.3", id: "advanced") {
+                    GlassMenuController.shared.close()
+                    store.settings.advancedMode = true
+                    openSettings()
+                }
+                roundButton("Quit TrackpadTool", symbol: "power", id: "quit") { NSApp.terminate(nil) }
+            }
+        }
+        .frame(width: listWidth)
+    }
+
+    /// The ready combo in use, with back and forward to load another.
+    private var comboBar: some View {
+        let combos = MoveCatalog.combos
+        let index = store.currentComboIndex
+        return HStack(spacing: 6) {
+            Button { step(-1) } label: {
+                Image(systemName: "backward.fill").frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .help("Previous combo")
+            .accessibilityLabel("Previous combo")
+            VStack(spacing: 1) {
+                Text(index.map { combos[$0].name } ?? "Your own")
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text("Combo").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            Button { step(1) } label: {
+                Image(systemName: "forward.fill").frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .help("Next combo")
+            .accessibilityLabel("Next combo")
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 13))
+        .padding(.horizontal, 12)
+        .frame(width: (listWidth - gap) / 2, height: unit)
+        .opacity(state.contentShown ? 1 : 0)
+        .menuGlass(in: Capsule())
+        .glassEntrance(materialize: true)
+        .glassMorph("combo", in: glass)
+    }
+
+    @ViewBuilder
+    private var oldTilesOrPanel: some View {
         if let row = state.expanded {
             GlassRowPanel(row: row, close: collapse, openSettings: openSettings)
                 .glassEntrance(materialize: !state.morphing)
@@ -282,7 +355,7 @@ struct GlassMenuView: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, 10)
-        .frame(width: wide, height: unit)
+        .frame(width: (listWidth - gap) / 2, height: unit)
         .opacity(state.contentShown ? 1 : 0)
         .menuGlass(in: Capsule())
         .glassEntrance(materialize: true)
@@ -388,7 +461,7 @@ struct GlassMenuView: View {
                 .controlSize(.small)
         }
         .padding(.horizontal, 16)
-        .frame(width: full, height: 44)
+        .frame(width: listWidth, height: 44)
         .opacity(state.contentShown ? 1 : 0)
         .glassSurface(.regular, tint: .orange, in: Capsule())
         .glassEntrance(materialize: true)
@@ -586,6 +659,113 @@ extension SettingsStore {
                 }
                 return !comboRowIsOn(row)
             }
+        }
+    }
+}
+
+/// One row as a glass tile, like on the Combos page: its title, the
+/// gesture picture as its switch (green check = on), and its tiles to pick
+/// right there. Click the chosen tile again for what it does.
+private struct GlassComboRow: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = GlassMenuState.shared
+    let row: MoveRow
+    let contentShown: Bool
+
+    var body: some View {
+        let on = store.comboRowIsOn(row) && store.settings.enabled
+        let current = store.currentMove(row)
+        let chosen = store.comboRowIsOn(row) ? current : store.rememberedMove(row)
+        let moves = store.visibleTiles(for: row, keeping: chosen?.id)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(row.title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(on ? Color.primary : Color.secondary)
+            HStack(spacing: 12) {
+                Button {
+                    store.setComboRow(row, on: !store.comboRowIsOn(row))
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        GestureArt(row: row, muted: !on)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .frame(width: 64, height: 46)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(on ? Color.white : Color.white.opacity(0.1)))
+                        ZStack {
+                            Circle().fill(on ? Color.green : Color.clear)
+                            Circle().strokeBorder(on ? Color.clear : Color.white.opacity(0.4), lineWidth: 1)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 8, weight: .heavy))
+                                .foregroundColor(.white)
+                                .opacity(on ? 1 : 0)
+                        }
+                        .frame(width: 16, height: 16)
+                        .offset(x: 5, y: -5)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(on ? "On: click to leave these gestures to macOS" : "Off: click to switch on")
+                .accessibilityLabel(row.title)
+                .accessibilityValue(on ? "On" : "Off")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(moves) { move in
+                            chip(move, selected: on && move.id == current?.id)
+                        }
+                        if store.comboRowIsOn(row) && current == nil {
+                            Text("Custom")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 12)
+                                .frame(height: 34)
+                                .background(Capsule().fill(Color.white))
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 2)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: listWidth, alignment: .leading)
+        .opacity(contentShown ? 1 : 0)
+        .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func chip(_ move: Move, selected: Bool) -> some View {
+        let explaining = state.explained == move.id
+        return Button {
+            if selected {
+                state.explained = explaining ? nil : move.id
+            } else {
+                state.explained = nil
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { store.applyMove(move) }
+                Log.breadcrumb("Glass menu: picked a tile")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(move.name).font(.system(size: 12, weight: selected ? .semibold : .medium))
+                if selected {
+                    Image(systemName: "info.circle").font(.system(size: 11))
+                }
+            }
+            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.12)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(selected ? "Click again to see what it does" : move.summary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .popover(isPresented: Binding(
+            get: { explaining },
+            set: { open in if !open && state.explained == move.id { state.explained = nil } }
+        ), arrowEdge: .bottom) {
+            MoveExplanation(row: row, move: move).environmentObject(store)
         }
     }
 }
