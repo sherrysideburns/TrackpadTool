@@ -18,6 +18,20 @@ APP="build/TrackpadTool.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/TrackpadTool"
+
+# SwiftPM with the Command Line Tools records the deployment target (13.0)
+# as the SDK version. macOS only shows its current look (Liquid Glass on
+# macOS 26 and later) to apps that say they were built with a new SDK, so
+# write the real SDK version into the program.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+MIN_OS="$(vtool -show-build "$APP/Contents/MacOS/TrackpadTool" | awk '/minos/ {print $2; exit}')"
+vtool -set-build-version macos "${MIN_OS:-13.0}" "$SDK_VERSION" -replace \
+      -output "$APP/Contents/MacOS/TrackpadTool.sdk" "$APP/Contents/MacOS/TrackpadTool"
+mv -f "$APP/Contents/MacOS/TrackpadTool.sdk" "$APP/Contents/MacOS/TrackpadTool"
+echo "SDK: $SDK_VERSION (macOS ${MIN_OS:-13.0} and later)" | tee -a build-log.txt
+if [ "${SDK_VERSION%%.*}" -lt 26 ]; then
+    echo "Note: SDK below 26, so the app gets no Liquid Glass. Update the Command Line Tools." | tee -a build-log.txt
+fi
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png "$APP/Contents/Resources/"
