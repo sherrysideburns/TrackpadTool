@@ -91,7 +91,11 @@ final class StatusWatcher: ObservableObject {
 final class NavigationModel: ObservableObject {
     static let shared = NavigationModel()
     @Published var pane: Pane? = .combos {
-        didSet { if pane != oldValue { Log.breadcrumb("Settings page: \(pane?.title ?? "none")") } }
+        didSet {
+            // Gestures is part of Combos now: links to it land there.
+            if pane == .gestures { pane = .combos; return }
+            if pane != oldValue { Log.breadcrumb("Settings page: \(pane?.title ?? "none")") }
+        }
     }
     /// Bundle identifier of the app being edited; nil = all apps.
     @Published var app: String?
@@ -104,7 +108,10 @@ struct SettingsView: View {
 
     /// Permissions are part of General.
     /// Settings and Permissions live on the General page (Modules is gone).
-    private func listed(_ p: Pane) -> Bool { p != .permissions && p != .gestureSettings && p != .modules }
+    /// Settings and Permissions live on General; Gestures is part of Combos.
+    private func listed(_ p: Pane) -> Bool {
+        p != .permissions && p != .gestureSettings && p != .modules && p != .gestures
+    }
 
     /// The page to show: an Advanced page falls back to Combos when Advanced
     /// mode is off (a combo file being opened still shows its page).
@@ -136,7 +143,7 @@ struct SettingsView: View {
             switch shownPane {
             case .combos: CombosPane(status: status, nav: nav)
             case .general, .permissions, .gestureSettings, .modules: GeneralPane(status: status, nav: nav)
-            case .gestures: GesturesPane(status: status, nav: nav)
+            case .gestures: CombosPane(status: status, nav: nav)
             case .actions: ActionsPane(nav: nav)
             case .shortcuts: ShortcutsPane()
             case .profiles: ComboCreatorPane()

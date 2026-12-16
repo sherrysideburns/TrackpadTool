@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Which row's explanation is open; kept while you switch pages.
 final class CombosPageState: ObservableObject {
@@ -14,6 +15,42 @@ struct CombosPane: View {
     @ObservedObject var nav: NavigationModel
     @ObservedObject private var page = CombosPageState.shared
     @StateObject private var conflicts = ConflictChecker()
+
+    private var advanced: Bool { store.settings.advancedMode }
+    private var perAppEditable: Bool { advanced && store.isOn(.perAppGestures) }
+    /// The app being edited in Advanced mode, or nil for all apps.
+    private var app: String? {
+        guard perAppEditable, let id = nav.app, store.settings.apps[id] != nil else { return nil }
+        return id
+    }
+
+    /// Gesture groups that have no row of tiles (TipTap, edge swipes, force
+    /// press): set one by one, in Advanced mode only.
+    private var extraGroups: [GestureGroup] {
+        let inRows = Set(MoveRow.allCases.flatMap(\.gestures))
+        return GestureGroup.allCases.filter { group in
+            store.showsGroup(group) && group.gestures.contains { !inRows.contains($0) }
+        }
+    }
+
+    @ViewBuilder
+    private var moreGestures: some View {
+        let inRows = Set(MoveRow.allCases.flatMap(\.gestures))
+        let groups = extraGroups
+        if !groups.isEmpty {
+            Text("More gestures").font(.system(size: 15, weight: .semibold)).padding(.top, 6)
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        GestureArt(group.gestures.first(where: { !inRows.contains($0) }) ?? group.gestures[0], muted: true)
+                            .frame(width: 34, height: 22)
+                        Text(group.title).font(.system(size: 13, weight: .semibold))
+                    }
+                    GestureList(gestures: group.gestures.filter { !inRows.contains($0) }, app: app)
+                }
+            }
+        }
+    }
 
     var body: some View {
         let issues = conflicts.issues(store: store)
@@ -47,16 +84,24 @@ struct CombosPane: View {
                         }
                         .fixedSize()
                     }
+                    if advanced && perAppEditable {
+                        GestureScopeBar(nav: nav, app: app)
+                    }
                     VStack(spacing: 0) {
                         ForEach(MoveRow.allCases) { row in
-                            ComboRowView(row: row)
+                            ComboRowView(row: row, app: app)
                             if row != MoveRow.allCases.last { Divider() }
                         }
                     }
                     .padding(.horizontal, 16)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08)))
-                    Text("A row that's off leaves those gestures to macOS. Want to set every gesture yourself? Turn on Advanced mode in General.")
+                    if advanced {
+                        moreGestures
+                    }
+                    Text(advanced
+                         ? "A row that's off leaves those gestures to macOS. Under each row you can set every gesture yourself; the row then shows “Custom”."
+                         : "A row that's off leaves those gestures to macOS. Want to set every gesture yourself? Turn on Advanced mode in General.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 28)
@@ -102,6 +147,8 @@ private struct ComboRowView: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject private var page = CombosPageState.shared
     let row: MoveRow
+    /// Advanced mode: the app whose gestures the list below edits (nil = all apps).
+    var app: String? = nil
 
     var body: some View {
         let on = store.comboRowIsOn(row)
@@ -137,6 +184,12 @@ private struct ComboRowView: View {
             if on, let m = current, store.ignoredActions(m) {
                 Label("Some of these actions are switched off. Choose the tile again to switch them on.", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
+            }
+            // Advanced mode: every gesture of the row, set one by one (was the
+            // Gestures page).
+            if store.settings.advancedMode {
+                GestureList(gestures: row.gestures, app: app)
+                    .padding(.top, 4)
             }
         }
         .padding(.vertical, 12)
@@ -297,6 +350,84 @@ struct MoveExplanation: View {
         case .keyboardShortcut: return config.shortcut.map { "Shortcut \($0.display)" } ?? "Keyboard shortcut"
         case .openApp: return "Open " + (config.resolvedAppURL?.deletingPathExtension().lastPathComponent ?? "an app")
         default: return config.kind.title.replacingOccurrences(of: "…", with: "")
+        }
+    }
+}
+
+/// Every gesture of a row or group with its action menu, as on the old
+/// Gestures page; shown under the rows in Advanced mode.
+struct GestureList: View {
+    let gestures: [Gesture]
+    let app: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(gestures.enumerated()), id: \.element.id) { index, gesture in
+                if index > 0 { Divider() }
+                GestureRow(gesture: gesture, app: app)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.06)))
+    }
+}
+
+/// "Gestures for": all apps, or one app's own setup (Advanced mode).
+struct GestureScopeBar: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject var nav: NavigationModel
+    let app: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Picker("Gestures for", selection: Binding(
+                    get: { app ?? "" },
+                    set: { value in
+                        if value == "+add" {
+                            DispatchQueue.main.async { chooseApp() }
+                        } else {
+                            nav.app = value.isEmpty ? nil : value
+                        }
+                    }
+                )) {
+                    Text("All apps").tag("")
+                    if !store.sortedApps.isEmpty { Divider() }
+                    ForEach(store.sortedApps) { entry in
+                        Text(AppPresence.isInstalled(entry.id) ? entry.profile.name
+                             : "\(entry.profile.name) (waiting until installed)").tag(entry.id)
+                    }
+                    Divider()
+                    Text("Add an app…").tag("+add")
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: 320)
+                if let app = app {
+                    Button("Remove this app") {
+                        store.removeApp(app)
+                        nav.app = nil
+                    }
+                }
+                Spacer()
+            }
+            if let app = app, let name = store.settings.apps[app]?.name {
+                Text("The lists under the rows now apply only in \(name); the tiles stay your all-apps setup.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add"
+        if panel.runModal() == .OK, let url = panel.url, let id = store.addApp(at: url) {
+            nav.app = id
         }
     }
 }
