@@ -24,17 +24,14 @@ final class GlassMenuState: ObservableObject {
     @Published var explained: String?
     /// Advanced mode: one glass panel with every gesture instead of tiles.
     @Published var advanced = false
-    /// The row whose button flashes white because it was just switched.
-    @Published var flashing: MoveRow?
-    /// Rows whose tiles are still a small drop at the button (growing out
-    /// or shrinking back in).
-    @Published var budding: Set<MoveRow> = []
-    /// Rows whose button and tiles are melted together, during the split.
-    @Published var melted: Set<MoveRow> = []
-    /// The row whose button dips in, just before the drop comes out.
-    @Published var pressing: MoveRow?
-    /// Rows whose tiles' text is hidden while the glass moves.
-    @Published var quiet: Set<MoveRow> = []
+    /// Rows in the middle of switching on or off.
+    @Published var animating: Set<MoveRow> = []
+    /// While animating: whether the row's tiles are shown at all.
+    @Published var visual: [MoveRow: Bool] = [:]
+    /// While animating: tiles slid out of the button (else still under it).
+    @Published var out: Set<MoveRow> = []
+    /// While animating: the tile names are visible.
+    @Published var named: Set<MoveRow> = []
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -673,10 +670,11 @@ extension SettingsStore {
 }
 
 /// One row, like on the Combos page, made of two pieces of glass: the
-/// gesture picture as its switch, and its tiles. Switching a row on, the
-/// tiles pull out of the picture like a droplet (as the volume slider does);
-/// switching it off, they melt back in. Click the chosen tile again for
-/// what it does.
+/// gesture picture as its switch, and its tiles. Switching on, the tiles
+/// slide out from under the button in one smooth motion; the glass melts
+/// them together while they move and lets them part at the end, and the
+/// names fade in on the way. Switching off is the same motion back, faster.
+/// The change is saved once the motion is done, so it doesn't stutter.
 private struct GlassComboRow: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject private var state = GlassMenuState.shared
@@ -686,156 +684,140 @@ private struct GlassComboRow: View {
 
     private static let height: CGFloat = 76
     private static let button: CGFloat = 76
-    /// The drop the tiles start as.
-    private static let drop: CGFloat = 34
+    private static var tilesWidth: CGFloat { listWidth - button - gap }
 
     var body: some View {
-        let on = store.comboRowIsOn(row) && store.settings.enabled
+        let storedOn = store.comboRowIsOn(row) && store.settings.enabled
+        let animating = state.animating.contains(row)
+        let shown = animating ? (state.visual[row] ?? false) : storedOn
+        let isOut = !animating || state.out.contains(row)
+        let named = !animating || state.named.contains(row)
+        // The button is lit while its tiles are out.
+        let lit = animating ? state.out.contains(row) : storedOn
         let current = store.currentMove(row)
         let chosen = store.comboRowIsOn(row) ? current : store.rememberedMove(row)
         let moves = store.visibleTiles(for: row, keeping: chosen?.id)
-        let bud = state.budding.contains(row)
-        // Melted: the container pulls shapes this far apart together, so the
-        // drop and the button look like one piece of glass.
-        GlassGroup(spacing: state.melted.contains(row) ? 44 : gap) {
-        HStack(spacing: gap) {
+
+        ZStack(alignment: .leading) {
+            if shown {
+                tiles(moves: moves, current: current)
+                    // Full width inside, so the names never reflow while it grows.
+                    .frame(width: Self.tilesWidth, height: Self.height, alignment: .leading)
+                    .opacity(contentShown && named ? 1 : 0)
+                    .frame(width: isOut ? Self.tilesWidth : Self.button, height: Self.height, alignment: .leading)
+                    .clipped()
+                    .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .glassEntrance(materialize: false)
+                    .glassMorph("tiles.\(row.rawValue)", in: glass)
+                    // Starts right under the button, ends beside it.
+                    .offset(x: isOut ? Self.button + gap : 0)
+            }
             Button {
-                flash()
-                if store.comboRowIsOn(row) { meltIn() } else { splitOut() }
+                if store.comboRowIsOn(row) { switchOff() } else { switchOn() }
             } label: {
-                let flashing = state.flashing == row
-                GestureArt(row: row, muted: !on)
+                GestureArt(row: row, muted: !lit)
                     .padding(14)
                     .frame(width: Self.button, height: Self.height)
                     // On: lit white like Control Center, the gesture in blue.
                     .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(Color.white)
                         .padding(4)
-                        .opacity(on ? 1 : 0))
-                    // Just clicked: a bright flash of light, like a pressed glass button.
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(Color.white)
-                        .blur(radius: 8)
-                        .opacity(flashing ? 0.95 : 0)
-                        .allowsHitTesting(false))
-                    .scaleEffect(state.pressing == row ? 0.92 : (flashing ? 1.04 : 1))
-                    .opacity(contentShown ? (on ? 1 : 0.6) : 0)
+                        .opacity(lit ? 1 : 0))
+                    .opacity(contentShown ? (lit ? 1 : 0.6) : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .buttonStyle(.plain)
             .menuGlass(interactive: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .glassEntrance(materialize: true)
             .glassMorph("button.\(row.rawValue)", in: glass)
-            .help(on ? "\(row.title): on. Click to leave these gestures to macOS"
-                     : "\(row.title): off. Click to switch on")
+            .help(lit ? "\(row.title): on. Click to leave these gestures to macOS"
+                      : "\(row.title): off. Click to switch on")
             .accessibilityLabel(row.title)
-            .accessibilityValue(on ? "On" : "Off")
-
-            if on {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(moves) { move in
-                                chip(move, selected: move.id == current?.id)
-                            }
-                            if current == nil {
-                                Text("Custom")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Color.accentColor)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 34)
-                                    .background(Capsule().fill(Color.white))
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 2)
-                    }
-                }
-                .padding(.horizontal, 12)
-                // The drop: a small circle at first, then it turns into the row.
-                .frame(width: bud ? Self.drop : listWidth - Self.button - gap,
-                       height: bud ? Self.drop : Self.height, alignment: .leading)
-                .clipped()
-                .opacity(contentShown && !bud && !state.quiet.contains(row) ? 1 : 0)
-                .menuGlass(in: RoundedRectangle(cornerRadius: bud ? Self.drop / 2 : 22, style: .continuous))
-                // Pulled out of the picture: it melts from its neighbour.
-                .glassEntrance(materialize: false)
-                .glassMorph("tiles.\(row.rawValue)", in: glass)
-            }
+            .accessibilityValue(lit ? "On" : "Off")
         }
         .frame(width: listWidth, height: Self.height, alignment: .leading)
+    }
+
+    private func tiles(moves: [Move], current: Move?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(moves) { move in
+                        chip(move, selected: move.id == current?.id)
+                    }
+                    if current == nil {
+                        Text("Custom")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Capsule().fill(Color.white))
+                    }
+                }
+                .padding(.vertical, 4)
+                .padding(.horizontal, 2)
+            }
         }
+        .padding(.horizontal, 12)
     }
 
-    // MARK: The droplet split
-    //
-    // Animation principles: anticipation (the button dips in first), slow in
-    // and slow out (soft springs), overlapping action (each stage starts
-    // before the last one ends), squash and stretch (a small round drop that
-    // stretches into the row), follow-through (a little overshoot as the join
-    // thins and lets go) and secondary action (the text arrives last).
+    // MARK: Switching
 
-    /// Pace of the split: 1 = the first version. Appearing runs 30 % faster
-    /// than the 0.9 that was tried next, disappearing 50 % faster.
-    private static let paceIn = 0.9 * 1.3
-    private static let paceOut = 0.9 * 1.5
-    /// Very quick at the start, slowing down towards the end.
-    private static func quickThenSlow(_ duration: Double) -> Animation {
-        .timingCurve(0.1, 0.85, 0.25, 1, duration: duration)
+    private func animate(_ animation: Animation, _ change: () -> Void) {
+        GlassMenuController.shared.animate(animation, change)
     }
 
-    private func later(_ seconds: Double, _ animation: Animation?, pace: Double,
-                       _ change: @escaping () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds / pace) {
-            GlassMenuController.shared.animate((animation ?? .linear(duration: 0)).speed(pace), change)
+    /// One spring: quick at the start, settling softly (about 0.5 s).
+    private func switchOn() {
+        guard !state.animating.contains(row), store.settings.enabled else {
+            if !store.settings.enabled { store.setComboRow(row, on: true) }
+            return
         }
-    }
-
-    /// Switching on: a round drop swells out of the button while still
-    /// joined to it, turns into the row of tiles, and the join slowly thins
-    /// and lets go. The tile names then fade in, as the menu's content does.
-    private func splitOut() {
-        state.quiet.insert(row)
-        later(0, .spring(response: 0.16, dampingFraction: 0.9), pace: Self.paceIn) { state.pressing = row }
-        later(0.09, .spring(response: 0.42, dampingFraction: 0.55), pace: Self.paceIn) { state.pressing = nil }
-        later(0.09, Self.quickThenSlow(0.2), pace: Self.paceIn) {
-            state.melted.insert(row)
-            state.budding.insert(row)
+        // The tiles appear right under the button, without animation...
+        state.animating.insert(row)
+        state.out.remove(row)
+        state.named.remove(row)
+        state.visual[row] = true
+        DispatchQueue.main.async {
+            // ...then slide out of it, and the names fade in on the way.
+            animate(.spring(response: 0.45, dampingFraction: 0.82)) { _ = state.out.insert(row) }
+            animate(.easeOut(duration: 0.18).delay(0.27)) { _ = state.named.insert(row) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
             store.setComboRow(row, on: true)
-        }
-        later(0.24, Self.quickThenSlow(0.6), pace: Self.paceIn) { _ = state.budding.remove(row) }
-        later(0.56, .spring(response: 0.55, dampingFraction: 0.72), pace: Self.paceIn) { _ = state.melted.remove(row) }
-        later(0.62, .easeOut(duration: 0.22), pace: Self.paceIn) { _ = state.quiet.remove(row) }
-    }
-
-    /// Switching off: the text goes first, the row flows back against the
-    /// button, rounds into a drop and is swallowed; the button settles.
-    private func meltIn() {
-        later(0, .easeIn(duration: 0.12), pace: Self.paceOut) { _ = state.quiet.insert(row) }
-        later(0, .spring(response: 0.16, dampingFraction: 0.9), pace: Self.paceOut) { state.pressing = row }
-        later(0.1, .spring(response: 0.42, dampingFraction: 0.6), pace: Self.paceOut) { state.pressing = nil }
-        later(0.08, .spring(response: 0.4, dampingFraction: 0.9), pace: Self.paceOut) { _ = state.melted.insert(row) }
-        later(0.16, Self.quickThenSlow(0.45), pace: Self.paceOut) { _ = state.budding.insert(row) }
-        later(0.5, Self.quickThenSlow(0.3), pace: Self.paceOut) { store.setComboRow(row, on: false) }
-        later(0.95, nil, pace: Self.paceOut) {
-            state.budding.remove(row)
-            state.melted.remove(row)
-            state.quiet.remove(row)
+            finish()
         }
     }
 
-    /// A soft flash of white light on the button, then it fades.
-    private func flash() {
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(still ? nil : .easeOut(duration: 0.12)) { state.flashing = row }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            guard state.flashing == row else { return }
-            withAnimation(still ? nil : .easeInOut(duration: 0.55)) { state.flashing = nil }
+    /// The same motion back, faster (about 0.3 s): names first, then the
+    /// tiles slide back under the button.
+    private func switchOff() {
+        guard !state.animating.contains(row), store.settings.enabled else {
+            if !store.settings.enabled { store.setComboRow(row, on: false) }
+            return
         }
+        state.animating.insert(row)
+        state.out.insert(row)
+        state.named.insert(row)
+        state.visual[row] = true
+        animate(.easeIn(duration: 0.07)) { _ = state.named.remove(row) }
+        animate(.spring(response: 0.26, dampingFraction: 0.9).delay(0.03)) { _ = state.out.remove(row) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            state.visual[row] = false
+            store.setComboRow(row, on: false)
+            finish()
+        }
+    }
+
+    private func finish() {
+        state.animating.remove(row)
+        state.visual[row] = nil
+        state.out.remove(row)
+        state.named.remove(row)
     }
 
     private func chip(_ move: Move, selected: Bool) -> some View {
