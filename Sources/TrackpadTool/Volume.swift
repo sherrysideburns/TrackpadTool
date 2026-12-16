@@ -137,17 +137,20 @@ final class VolumeSlider {
 
 // MARK: - HUD
 
-/// A tile of dark glass with a volume bar, like Control Center's Sound
-/// tile, near the bottom of the screen with the pointer. The glass forms
-/// first, then the bar; while you slide it updates in place.
+/// The volume slider as glass that morphs like a droplet: a round speaker
+/// button forms first, then the bar pulls out of it and splits off; when
+/// you let go the bar melts back into the button, which then disappears.
+/// While you slide it updates in place.
 final class VolumeHUD {
     static let shared = VolumeHUD()
 
     final class Model: ObservableObject {
         @Published var level: Float = 0
         @Published var muted = false
+        /// The round button is on screen.
         @Published var isShown = false
-        @Published var contentShown = false
+        /// The bar has split off the button.
+        @Published var open = false
     }
 
     private let model = Model()
@@ -155,7 +158,11 @@ final class VolumeHUD {
     /// Counts shows, so a hide that finishes after a new show doesn't hide it.
     private var generation = 0
     private var hideWork: DispatchWorkItem?
-    private static let size = NSSize(width: 320 + glassMargin * 2, height: 84 + glassMargin * 2)
+    static let button: CGFloat = 56
+    static let barWidth: CGFloat = 260
+    static let gap: CGFloat = 12
+    private static let size = NSSize(width: button + gap + barWidth + glassMargin * 2,
+                                     height: button + glassMargin * 2)
 
     private init() {}
 
@@ -165,18 +172,18 @@ final class VolumeHUD {
         hideWork?.cancel()
         hideWork = nil
         let panel = makePanel()
+        generation += 1
+        let shown = generation
         if !panel.isVisible || !model.isShown {
-            generation += 1
-            let shown = generation
             if !panel.isVisible { place(panel) }
             panel.orderFrontRegardless()
             animate(GlassMotion.appear) { self.model.isShown = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
                 guard let self = self, self.generation == shown, self.model.isShown else { return }
-                self.animate(.easeOut(duration: 0.2)) { self.model.contentShown = true }
+                self.animate(GlassMotion.open) { self.model.open = true }
             }
-        } else if !model.contentShown {
-            model.contentShown = true
+        } else if !model.open {
+            animate(GlassMotion.open) { model.open = true }
         }
     }
 
@@ -184,13 +191,14 @@ final class VolumeHUD {
         hideWork?.cancel()
         let shown = generation
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.animate(.easeIn(duration: 0.1)) { self.model.contentShown = false }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            guard let self = self, self.generation == shown else { return }
+            // The bar melts back into the button, then the button goes.
+            self.animate(GlassMotion.close) { self.model.open = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                 guard self.generation == shown else { return }
                 self.animate(GlassMotion.close) { self.model.isShown = false }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 // Only if nothing showed it again meanwhile.
                 guard self.generation == shown, !self.model.isShown else { return }
                 self.panel?.orderOut(nil)
@@ -232,6 +240,7 @@ final class VolumeHUD {
 
 private struct VolumeHUDView: View {
     @ObservedObject var model: VolumeHUD.Model
+    @Namespace private var glass
 
     private var symbol: String {
         if model.muted || model.level <= 0 { return "speaker.slash.fill" }
@@ -242,36 +251,41 @@ private struct VolumeHUDView: View {
 
     var body: some View {
         let level = model.muted ? 0 : CGFloat(model.level)
-        GlassGroup {
-            if model.isShown {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Sound").font(.system(size: 13, weight: .semibold))
+        // Container spacing = layout gap: apart at rest, melting while they move.
+        GlassGroup(spacing: VolumeHUD.gap) {
+            HStack(spacing: VolumeHUD.gap) {
+                if model.isShown {
+                    Image(systemName: symbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: VolumeHUD.button, height: VolumeHUD.button)
+                        .glassSurface(in: Circle())
+                        .glassEntrance(materialize: true)
+                        .glassMorph("button", in: glass)
+                }
+                if model.isShown && model.open {
                     HStack(spacing: 12) {
-                        Image(systemName: symbol)
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 22)
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color.white.opacity(0.22))
                                 Capsule().fill(Color.white)
-                                    .frame(width: max(22, geo.size.width * level))
+                                    .frame(width: max(18, geo.size.width * level))
                                     .opacity(level > 0 ? 1 : 0)
                             }
                         }
-                        .frame(height: 22)
+                        .frame(height: 18)
                         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: level)
-                        Text("\(Int((model.level * 100).rounded())) %")
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        Text("\(Int((model.level * 100).rounded()))")
+                            .font(.system(size: 14, weight: .semibold).monospacedDigit())
                             .contentTransition(.numericText())
-                            .frame(width: 46, alignment: .trailing)
+                            .frame(width: 32, alignment: .trailing)
                     }
+                    .padding(.horizontal, 18)
+                    .frame(width: VolumeHUD.barWidth, height: VolumeHUD.button)
+                    .glassSurface(in: Capsule())
+                    // Pulled out of the button: it melts from its neighbour.
+                    .glassEntrance(materialize: false)
+                    .glassMorph("bar", in: glass)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .frame(width: 320)
-                .opacity(model.contentShown ? 1 : 0)
-                .glassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .glassEntrance(materialize: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
