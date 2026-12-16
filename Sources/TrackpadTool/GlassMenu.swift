@@ -686,6 +686,8 @@ private struct GlassComboRow: View {
 
     private static let height: CGFloat = 76
     private static let button: CGFloat = 76
+    /// The drop the tiles start as.
+    private static let drop: CGFloat = 34
 
     var body: some View {
         let on = store.comboRowIsOn(row) && store.settings.enabled
@@ -754,12 +756,12 @@ private struct GlassComboRow: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                // The drop: small and round at first, then stretched into the row.
-                .frame(width: bud ? Self.button * 0.5 : listWidth - Self.button - gap,
-                       height: bud ? Self.height * 0.5 : Self.height, alignment: .leading)
+                // The drop: a small circle at first, then it turns into the row.
+                .frame(width: bud ? Self.drop : listWidth - Self.button - gap,
+                       height: bud ? Self.drop : Self.height, alignment: .leading)
                 .clipped()
                 .opacity(contentShown && !bud && !state.quiet.contains(row) ? 1 : 0)
-                .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .menuGlass(in: RoundedRectangle(cornerRadius: bud ? Self.drop / 2 : 22, style: .continuous))
                 // Pulled out of the picture: it melts from its neighbour.
                 .glassEntrance(materialize: false)
                 .glassMorph("tiles.\(row.rawValue)", in: glass)
@@ -777,41 +779,46 @@ private struct GlassComboRow: View {
     // stretches into the row), follow-through (a little overshoot as the join
     // thins and lets go) and secondary action (the text arrives last).
 
+    /// Overall pace of the split: 0.9 = a little slower than the first try.
+    private static let pace = 0.9
+    /// Very quick at the start, slowing down towards the end.
+    private static func quickThenSlow(_ duration: Double) -> Animation {
+        .timingCurve(0.1, 0.85, 0.25, 1, duration: duration)
+    }
+
     private func later(_ seconds: Double, _ animation: Animation?, _ change: @escaping () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
-            GlassMenuController.shared.animate(animation ?? .linear(duration: 0), change)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds / Self.pace) {
+            GlassMenuController.shared.animate((animation ?? .linear(duration: 0)).speed(Self.pace), change)
         }
     }
 
-    /// Switching on: a drop swells out of the button while still joined to
-    /// it, stretches into the row of tiles, and the join slowly thins and
-    /// lets go.
+    /// Switching on: a round drop swells out of the button while still
+    /// joined to it, turns into the row of tiles, and the join slowly thins
+    /// and lets go. The tile names then fade in, as the menu's content does.
     private func splitOut() {
-        let c = GlassMenuController.shared
         state.quiet.insert(row)
-        c.animate(.spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
+        later(0, .spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
         later(0.09, .spring(response: 0.42, dampingFraction: 0.55)) { state.pressing = nil }
-        later(0.09, .spring(response: 0.38, dampingFraction: 0.8)) {
+        later(0.09, Self.quickThenSlow(0.2)) {
             state.melted.insert(row)
             state.budding.insert(row)
             store.setComboRow(row, on: true)
         }
-        later(0.17, .spring(response: 0.55, dampingFraction: 0.78)) { _ = state.budding.remove(row) }
-        later(0.42, .easeOut(duration: 0.28)) { _ = state.quiet.remove(row) }
-        later(0.48, .spring(response: 0.55, dampingFraction: 0.7)) { _ = state.melted.remove(row) }
+        later(0.24, Self.quickThenSlow(0.6)) { _ = state.budding.remove(row) }
+        later(0.56, .spring(response: 0.55, dampingFraction: 0.72)) { _ = state.melted.remove(row) }
+        later(0.62, .easeOut(duration: 0.22)) { _ = state.quiet.remove(row) }
     }
 
-    /// Switching off: the text goes first, the tiles flow back against the
-    /// button, shrink into a drop and are swallowed; the button settles.
+    /// Switching off: the text goes first, the row flows back against the
+    /// button, rounds into a drop and is swallowed; the button settles.
     private func meltIn() {
-        let c = GlassMenuController.shared
-        c.animate(.easeIn(duration: 0.12)) { _ = state.quiet.insert(row) }
-        c.animate(.spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
+        later(0, .easeIn(duration: 0.12)) { _ = state.quiet.insert(row) }
+        later(0, .spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
         later(0.1, .spring(response: 0.42, dampingFraction: 0.6)) { state.pressing = nil }
         later(0.08, .spring(response: 0.4, dampingFraction: 0.9)) { _ = state.melted.insert(row) }
-        later(0.18, .spring(response: 0.42, dampingFraction: 0.88)) { _ = state.budding.insert(row) }
-        later(0.42, .spring(response: 0.32, dampingFraction: 0.9)) { store.setComboRow(row, on: false) }
-        later(0.8, nil) {
+        later(0.16, Self.quickThenSlow(0.45)) { _ = state.budding.insert(row) }
+        later(0.5, Self.quickThenSlow(0.3)) { store.setComboRow(row, on: false) }
+        later(0.95, nil) {
             state.budding.remove(row)
             state.melted.remove(row)
             state.quiet.remove(row)
