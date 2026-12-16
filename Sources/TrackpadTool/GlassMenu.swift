@@ -109,9 +109,13 @@ final class GlassMenuController {
         w.hidesOnDeactivate = false
         w.isReleasedWhenClosed = false
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        // Like Control Center: dark glass with light text in light and dark
+        // mode. Light-mode glass over a white window looks milky white.
+        w.appearance = NSAppearance(named: .darkAqua)
         w.contentView = NSHostingView(rootView:
             GlassMenuView(status: status, openSettings: openSettings)
-                .environmentObject(SettingsStore.shared))
+                .environmentObject(SettingsStore.shared)
+                .environment(\.colorScheme, .dark))
         return w
     }
 
