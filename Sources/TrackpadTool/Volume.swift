@@ -137,20 +137,25 @@ final class VolumeSlider {
 
 // MARK: - HUD
 
-/// A bubble with a volume bar, near the bottom of the screen with the pointer.
+/// A tile of dark glass with a volume bar, like Control Center's Sound
+/// tile, near the bottom of the screen with the pointer. The glass forms
+/// first, then the bar; while you slide it updates in place.
 final class VolumeHUD {
     static let shared = VolumeHUD()
 
     final class Model: ObservableObject {
         @Published var level: Float = 0
         @Published var muted = false
+        @Published var isShown = false
+        @Published var contentShown = false
     }
 
     private let model = Model()
     private var panel: NSPanel?
-    /// Counts shows, so a fade that finishes after a new show doesn't hide it.
+    /// Counts shows, so a hide that finishes after a new show doesn't hide it.
     private var generation = 0
     private var hideWork: DispatchWorkItem?
+    private static let size = NSSize(width: 320 + glassMargin * 2, height: 84 + glassMargin * 2)
 
     private init() {}
 
@@ -160,15 +165,18 @@ final class VolumeHUD {
         hideWork?.cancel()
         hideWork = nil
         let panel = makePanel()
-        if !panel.isVisible || panel.alphaValue < 1 {
+        if !panel.isVisible || !model.isShown {
             generation += 1
+            let shown = generation
             if !panel.isVisible { place(panel) }
-            // Through the animator, so a fade that's still running is replaced.
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0
-                panel.animator().alphaValue = 1
-            }
             panel.orderFrontRegardless()
+            animate(GlassMotion.appear) { self.model.isShown = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                guard let self = self, self.generation == shown, self.model.isShown else { return }
+                self.animate(.easeOut(duration: 0.2)) { self.model.contentShown = true }
+            }
+        } else if !model.contentShown {
+            model.contentShown = true
         }
     }
 
@@ -176,38 +184,44 @@ final class VolumeHUD {
         hideWork?.cancel()
         let shown = generation
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self, let panel = self.panel else { return }
-            NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = 0.25
-                panel.animator().alphaValue = 0
-            }, completionHandler: { [weak self] in
+            guard let self = self else { return }
+            self.animate(.easeIn(duration: 0.1)) { self.model.contentShown = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                guard self.generation == shown else { return }
+                self.animate(GlassMotion.close) { self.model.isShown = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 // Only if nothing showed it again meanwhile.
-                guard let self = self, self.generation == shown else { return }
-                panel.orderOut(nil)
-            })
+                guard self.generation == shown, !self.model.isShown else { return }
+                self.panel?.orderOut(nil)
+            }
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
 
+    private func animate(_ animation: Animation, _ change: () -> Void) {
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(still ? nil : animation, change)
+    }
+
     private func makePanel() -> NSPanel {
         if let p = panel { return p }
-        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
+                        styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         p.isFloatingPanel = true
         p.level = .popUpMenu
-        p.backgroundColor = .clear
-        p.isOpaque = false
-        p.hasShadow = true
+        prepareGlassPanel(p)
         p.ignoresMouseEvents = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        p.contentView = NSHostingView(rootView: VolumeHUDView(model: model))
+        p.contentView = NSHostingView(rootView: VolumeHUDView(model: model).environment(\.colorScheme, .dark))
         panel = p
         return p
     }
 
     private func place(_ panel: NSPanel) {
-        let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
+        let size = Self.size
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         let frame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -227,25 +241,41 @@ private struct VolumeHUDView: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 24)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.15))
-                Capsule().fill(Color.accentColor)
-                    .frame(width: max(0, CGFloat(model.level) * 200))
+        let level = model.muted ? 0 : CGFloat(model.level)
+        GlassGroup {
+            if model.isShown {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Sound").font(.system(size: 13, weight: .semibold))
+                    HStack(spacing: 12) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 22)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.22))
+                                Capsule().fill(Color.white)
+                                    .frame(width: max(22, geo.size.width * level))
+                                    .opacity(level > 0 ? 1 : 0)
+                            }
+                        }
+                        .frame(height: 22)
+                        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: level)
+                        Text("\(Int((model.level * 100).rounded())) %")
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .contentTransition(.numericText())
+                            .frame(width: 46, alignment: .trailing)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(width: 320)
+                .opacity(model.contentShown ? 1 : 0)
+                .glassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .glassEntrance(materialize: true)
             }
-            .frame(width: 200, height: 8)
-            Text("\(Int((model.level * 100).rounded())) %")
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .frame(width: 46, alignment: .trailing)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
-        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Volume \(Int((model.level * 100).rounded())) percent")
     }
 }

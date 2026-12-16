@@ -136,9 +136,7 @@ final class WindowSwitcher {
                             backing: .buffered, defer: false)
             p.isFloatingPanel = true
             p.level = .popUpMenu
-            p.backgroundColor = .clear
-            p.isOpaque = false
-            p.hasShadow = true
+            prepareGlassPanel(p)
             p.ignoresMouseEvents = true
             p.hidesOnDeactivate = false
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
@@ -161,8 +159,9 @@ final class WindowSwitcher {
         model.iconSize = icon
 
         let tile = Self.tile(icon)
-        let width = n * tile + max(n - 1, 0) * Self.spacing + Self.padding * 2
-        let height = tile + Self.nameHeight + Self.padding * 2
+        // Plus room around the glass for its shadow.
+        let width = n * tile + max(n - 1, 0) * Self.spacing + Self.padding * 2 + glassMargin * 2
+        let height = tile + Self.nameHeight + Self.padding * 2 + glassMargin * 2
         panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.midY - height / 2,
                               width: width, height: height), display: true)
         panel.orderFrontRegardless()
@@ -173,6 +172,7 @@ final class WindowSwitcher {
 
 struct SwitcherView: View {
     @ObservedObject var model: SwitcherModel
+    @Namespace private var highlight
 
     var body: some View {
         let tile = WindowSwitcher.tile(model.iconSize)
@@ -181,8 +181,12 @@ struct SwitcherView: View {
                 let selected = index == model.selected
                 VStack(spacing: 6) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: tile * 0.18, style: .continuous)
-                            .fill(Color.white.opacity(selected ? 0.22 : 0))
+                        // One highlight that glides from app to app.
+                        if selected {
+                            RoundedRectangle(cornerRadius: tile * 0.22, style: .continuous)
+                                .fill(Color.white.opacity(0.22))
+                                .matchedGeometryEffect(id: "highlight", in: highlight)
+                        }
                         if let icon = item.icon {
                             Image(nsImage: icon)
                                 .resizable()
@@ -200,17 +204,11 @@ struct SwitcherView: View {
                 }
             }
         }
+        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: model.selected)
         .padding(WindowSwitcher.padding)
+        .glassSurface(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(glassMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Color.black.opacity(0.35))
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
-        )
         .environment(\.colorScheme, .dark)
     }
 }

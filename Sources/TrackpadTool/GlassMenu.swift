@@ -22,6 +22,8 @@ final class GlassMenuState: ObservableObject {
     @Published var expanded: MoveRow?
     /// The tile whose ⓘ explanation is open.
     @Published var explained: String?
+    /// Advanced mode: one glass panel with every gesture instead of tiles.
+    @Published var advanced = false
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -31,8 +33,12 @@ private final class GlassMenuWindow: NSPanel {
 final class GlassMenuController {
     static let shared = GlassMenuController()
 
-    /// Room for the grid, the grown row panel and the glass shadow.
-    static let size = NSSize(width: 286 + 48, height: 620)
+    /// Room for the grid, the grown row panel and the glass shadow; in
+    /// Advanced mode for the list of every gesture.
+    static func size(advanced: Bool) -> NSSize {
+        advanced ? NSSize(width: 370 + glassMargin * 2, height: 640)
+                 : NSSize(width: 286 + glassMargin * 2, height: 620)
+    }
 
     private var window: GlassMenuWindow?
     private var monitors: [Any] = []
@@ -48,7 +54,9 @@ final class GlassMenuController {
         self.onClose = onClose
         let w = window ?? make(status: status, openSettings: openSettings)
         window = w
-        let size = Self.size
+        let advanced = SettingsStore.shared.settings.advancedMode
+        GlassMenuState.shared.advanced = advanced
+        let size = Self.size(advanced: advanced)
         let screen = button.window?.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var x = anchor.midX - size.width / 2
@@ -99,7 +107,7 @@ final class GlassMenuController {
     }
 
     private func make(status: StatusWatcher, openSettings: @escaping () -> Void) -> GlassMenuWindow {
-        let w = GlassMenuWindow(contentRect: NSRect(origin: .zero, size: Self.size),
+        let w = GlassMenuWindow(contentRect: NSRect(origin: .zero, size: Self.size(advanced: false)),
                                 styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
         w.level = .popUpMenu
@@ -174,23 +182,42 @@ struct GlassMenuView: View {
             GlassGroup(spacing: gap) {
                 if state.isShown {
                     VStack(spacing: gap) {
-                        if !status.accessibilityTrusted { permissionNotice }
-                        if let row = state.expanded {
-                            GlassRowPanel(row: row, close: collapse, openSettings: openSettings)
-                                .glassEntrance(materialize: !state.morphing)
-                                .glassMorph("row.\(row.rawValue)", in: glass)
+                        if state.advanced {
+                            advancedPanel
                         } else {
-                            grid
+                            if !status.accessibilityTrusted { permissionNotice }
+                            tilesOrPanel
                         }
                     }
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(24)
-        .frame(width: GlassMenuController.size.width, height: GlassMenuController.size.height, alignment: .top)
+        .padding(glassMargin)
+        .frame(width: GlassMenuController.size(advanced: state.advanced).width,
+               height: GlassMenuController.size(advanced: state.advanced).height, alignment: .top)
         // A click on the empty space around the glass closes the menu.
         .background(Color.white.opacity(0.001).onTapGesture { GlassMenuController.shared.close() })
+    }
+
+    @ViewBuilder
+    private var tilesOrPanel: some View {
+        if let row = state.expanded {
+            GlassRowPanel(row: row, close: collapse, openSettings: openSettings)
+                .glassEntrance(materialize: !state.morphing)
+                .glassMorph("row.\(row.rawValue)", in: glass)
+        } else {
+            grid
+        }
+    }
+
+    /// Advanced mode: the list of every gesture on one pane of glass.
+    private var advancedPanel: some View {
+        MenuBarPanel(status: status, openSettings: openSettings)
+            .opacity(state.contentShown ? 1 : 0)
+            .menuGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .glassEntrance(materialize: true)
+            .glassMorph("advanced", in: glass)
     }
 
     private var grid: some View {

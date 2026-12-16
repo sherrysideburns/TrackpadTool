@@ -213,9 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             glassMenu.close()
             return
         }
-        // macOS 26 and later: loose glass tiles, like Control Center.
-        // Advanced mode keeps the list of every gesture in the popover.
-        if !popover.isShown && glassAvailable && !SettingsStore.shared.settings.advancedMode {
+        // macOS 26 and later: glass like Control Center (tiles, or in
+        // Advanced mode one pane with every gesture). Older macOS: the popover.
+        if !popover.isShown && glassAvailable {
             Log.breadcrumb("Opened the glass menu")
             NSApp.activate(ignoringOtherApps: true)
             status.watch("dropdown", true)

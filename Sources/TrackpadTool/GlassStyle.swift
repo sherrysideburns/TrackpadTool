@@ -1,73 +1,122 @@
 import AppKit
 import SwiftUI
 
-// Short confirmation bubble (e.g. "Volume 40 %"), shown near the
-// bottom of the screen for about a second.
+// Short confirmation bubble (e.g. "Combo loaded"), shown near the bottom of
+// the screen for about a second: a pill of dark glass that forms out of thin
+// air, then its icon and text; leaving, the reverse. A new message while it
+// shows updates it in place.
 
 final class GlassHUD {
     static let shared = GlassHUD()
 
+    final class Model: ObservableObject {
+        @Published var symbol = ""
+        @Published var text = ""
+        @Published var isShown = false
+        @Published var contentShown = false
+    }
+
+    private let model = Model()
     private var panel: NSPanel?
-    private var hideWork: DispatchWorkItem?
+    private var token = 0
+    private static let size = NSSize(width: 560, height: 64 + glassMargin * 2)
 
     private init() {}
 
     func show(symbol: String, text: String) {
-        let host = NSHostingView(rootView: HUDView(symbol: symbol, text: text))
-        let size = host.fittingSize
-
-        if panel == nil {
-            let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-            p.isFloatingPanel = true
-            p.level = .popUpMenu
-            p.backgroundColor = .clear
-            p.isOpaque = false
-            p.hasShadow = true
-            p.ignoresMouseEvents = true
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-            panel = p
+        let panel = makePanel()
+        token += 1
+        let mine = token
+        let wasShown = model.isShown && panel.isVisible
+        withAnimation(.easeInOut(duration: 0.15)) {
+            model.symbol = symbol
+            model.text = text
         }
-        guard let panel = panel else { return }
-        panel.contentView = host
+        if !wasShown {
+            place(panel)
+            panel.orderFrontRegardless()
+            animate(GlassMotion.appear) { self.model.isShown = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                guard let self = self, self.token == mine else { return }
+                self.animate(.easeOut(duration: 0.2)) { self.model.contentShown = true }
+            }
+        } else {
+            model.contentShown = true
+        }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+            guard let self = self, self.token == mine else { return }
+            self.animate(.easeIn(duration: 0.1)) { self.model.contentShown = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                guard self.token == mine else { return }
+                self.animate(GlassMotion.close) { self.model.isShown = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard self.token == mine else { return }
+                self.panel?.orderOut(nil)
+            }
+        }
+    }
 
+    private func animate(_ animation: Animation, _ change: () -> Void) {
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(still ? nil : animation, change)
+    }
+
+    private func makePanel() -> NSPanel {
+        if let p = panel { return p }
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
+                        styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+        p.isFloatingPanel = true
+        p.level = .popUpMenu
+        prepareGlassPanel(p)
+        p.ignoresMouseEvents = true
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        p.contentView = NSHostingView(rootView: HUDView(model: model).environment(\.colorScheme, .dark))
+        panel = p
+        return p
+    }
+
+    private func place(_ panel: NSPanel) {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         let frame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = Self.size
         panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + frame.height * 0.14,
                               width: size.width, height: size.height), display: true)
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
-
-        hideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = 0.25
-                self?.panel?.animator().alphaValue = 0
-            }, completionHandler: {
-                self?.panel?.orderOut(nil)
-            })
-        }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 }
 
 private struct HUDView: View {
-    let symbol: String
-    let text: String
+    @ObservedObject var model: GlassHUD.Model
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-            Text(text).font(.system(size: 14, weight: .semibold))
+        GlassGroup {
+            if model.isShown {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle().fill(Color.white)
+                        Image(systemName: model.symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .frame(width: 36, height: 36)
+                    Text(model.text)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 20)
+                .frame(height: 60)
+                .opacity(model.contentShown ? 1 : 0)
+                .glassSurface(in: Capsule())
+                .glassEntrance(materialize: true)
+            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
-        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

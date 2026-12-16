@@ -107,3 +107,15 @@ struct GlassGroup<Content: View>: View {
         }
     }
 }
+
+/// Sets up a floating panel for glass: transparent, no window shadow (the
+/// glass draws its own), and the dark appearance of Control Center.
+func prepareGlassPanel(_ p: NSPanel) {
+    p.backgroundColor = .clear
+    p.isOpaque = false
+    p.hasShadow = false
+    p.appearance = NSAppearance(named: .darkAqua)
+}
+
+/// Room around glass for its shadow and flex.
+let glassMargin: CGFloat = 24
