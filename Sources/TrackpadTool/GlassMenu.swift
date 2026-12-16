@@ -779,16 +779,19 @@ private struct GlassComboRow: View {
     // stretches into the row), follow-through (a little overshoot as the join
     // thins and lets go) and secondary action (the text arrives last).
 
-    /// Overall pace of the split: 0.9 = a little slower than the first try.
-    private static let pace = 0.9
+    /// Pace of the split: 1 = the first version. Appearing runs 30 % faster
+    /// than the 0.9 that was tried next, disappearing 50 % faster.
+    private static let paceIn = 0.9 * 1.3
+    private static let paceOut = 0.9 * 1.5
     /// Very quick at the start, slowing down towards the end.
     private static func quickThenSlow(_ duration: Double) -> Animation {
         .timingCurve(0.1, 0.85, 0.25, 1, duration: duration)
     }
 
-    private func later(_ seconds: Double, _ animation: Animation?, _ change: @escaping () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds / Self.pace) {
-            GlassMenuController.shared.animate((animation ?? .linear(duration: 0)).speed(Self.pace), change)
+    private func later(_ seconds: Double, _ animation: Animation?, pace: Double,
+                       _ change: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds / pace) {
+            GlassMenuController.shared.animate((animation ?? .linear(duration: 0)).speed(pace), change)
         }
     }
 
@@ -797,28 +800,28 @@ private struct GlassComboRow: View {
     /// and lets go. The tile names then fade in, as the menu's content does.
     private func splitOut() {
         state.quiet.insert(row)
-        later(0, .spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
-        later(0.09, .spring(response: 0.42, dampingFraction: 0.55)) { state.pressing = nil }
-        later(0.09, Self.quickThenSlow(0.2)) {
+        later(0, .spring(response: 0.16, dampingFraction: 0.9), pace: Self.paceIn) { state.pressing = row }
+        later(0.09, .spring(response: 0.42, dampingFraction: 0.55), pace: Self.paceIn) { state.pressing = nil }
+        later(0.09, Self.quickThenSlow(0.2), pace: Self.paceIn) {
             state.melted.insert(row)
             state.budding.insert(row)
             store.setComboRow(row, on: true)
         }
-        later(0.24, Self.quickThenSlow(0.6)) { _ = state.budding.remove(row) }
-        later(0.56, .spring(response: 0.55, dampingFraction: 0.72)) { _ = state.melted.remove(row) }
-        later(0.62, .easeOut(duration: 0.22)) { _ = state.quiet.remove(row) }
+        later(0.24, Self.quickThenSlow(0.6), pace: Self.paceIn) { _ = state.budding.remove(row) }
+        later(0.56, .spring(response: 0.55, dampingFraction: 0.72), pace: Self.paceIn) { _ = state.melted.remove(row) }
+        later(0.62, .easeOut(duration: 0.22), pace: Self.paceIn) { _ = state.quiet.remove(row) }
     }
 
     /// Switching off: the text goes first, the row flows back against the
     /// button, rounds into a drop and is swallowed; the button settles.
     private func meltIn() {
-        later(0, .easeIn(duration: 0.12)) { _ = state.quiet.insert(row) }
-        later(0, .spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
-        later(0.1, .spring(response: 0.42, dampingFraction: 0.6)) { state.pressing = nil }
-        later(0.08, .spring(response: 0.4, dampingFraction: 0.9)) { _ = state.melted.insert(row) }
-        later(0.16, Self.quickThenSlow(0.45)) { _ = state.budding.insert(row) }
-        later(0.5, Self.quickThenSlow(0.3)) { store.setComboRow(row, on: false) }
-        later(0.95, nil) {
+        later(0, .easeIn(duration: 0.12), pace: Self.paceOut) { _ = state.quiet.insert(row) }
+        later(0, .spring(response: 0.16, dampingFraction: 0.9), pace: Self.paceOut) { state.pressing = row }
+        later(0.1, .spring(response: 0.42, dampingFraction: 0.6), pace: Self.paceOut) { state.pressing = nil }
+        later(0.08, .spring(response: 0.4, dampingFraction: 0.9), pace: Self.paceOut) { _ = state.melted.insert(row) }
+        later(0.16, Self.quickThenSlow(0.45), pace: Self.paceOut) { _ = state.budding.insert(row) }
+        later(0.5, Self.quickThenSlow(0.3), pace: Self.paceOut) { store.setComboRow(row, on: false) }
+        later(0.95, nil, pace: Self.paceOut) {
             state.budding.remove(row)
             state.melted.remove(row)
             state.quiet.remove(row)
