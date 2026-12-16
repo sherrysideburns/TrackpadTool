@@ -102,7 +102,7 @@ final class GlassMenuController {
     /// Room for the grid, the grown row panel and the glass shadow; in
     /// Advanced mode for the list of every gesture.
     static func size(advanced: Bool) -> NSSize {
-        NSSize(width: listWidth + glassMargin * 2, height: 740)
+        NSSize(width: listWidth + glassMargin * 2, height: advanced ? 800 : 740)
     }
 
     private var window: GlassMenuWindow?
@@ -279,8 +279,25 @@ struct GlassMenuView: View {
                 header.frame(maxWidth: .infinity)
                 comboBar
             }
-            ForEach(MoveRow.allCases) { row in
-                GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
+            if state.advanced {
+                // Advanced mode: every gesture, on glass under its row.
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: gap) {
+                        ForEach(MoveRow.allCases) { row in
+                            GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
+                            gestureGlass(title: nil, row.gestures)
+                        }
+                        ForEach(extraGroups) { group in
+                            gestureGlass(title: group.title, group.gestures.filter { !inRows.contains($0) })
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .frame(width: listWidth, height: advancedScrollHeight)
+            } else {
+                ForEach(MoveRow.allCases) { row in
+                    GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
+                }
             }
             HStack(spacing: gap) {
                 roundButton("Settings", symbol: "gearshape", id: "settings") { openSettings() }
@@ -297,6 +314,45 @@ struct GlassMenuView: View {
             }
         }
         .frame(width: listWidth)
+    }
+
+    private var inRows: Set<Gesture> { Set(MoveRow.allCases.flatMap(\.gestures)) }
+
+    /// Gesture groups with gestures that no row covers (TipTap, edges, force press).
+    private var extraGroups: [GestureGroup] {
+        let covered = inRows
+        return GestureGroup.allCases.filter { group in
+            store.showsGroup(group) && group.gestures.contains { !covered.contains($0) }
+        }
+    }
+
+    /// Room for the rows and their gestures between the top bar and the buttons.
+    private var advancedScrollHeight: CGFloat {
+        GlassMenuController.size(advanced: true).height - glassMargin * 2 - unit - 44 - gap * 2
+    }
+
+    /// A pane of glass with a compact list of gestures: icon, name, action.
+    private func gestureGlass(title: String?, _ gestures: [Gesture]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title = title {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
+            }
+            ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
+                if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
+                MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
+                    .padding(.horizontal, 4)
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(width: listWidth, alignment: .leading)
+        .opacity(state.contentShown ? 1 : 0)
+        .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .glassEntrance(materialize: true)
     }
 
     /// The ready combo in use, with back and forward to load another.

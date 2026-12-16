@@ -216,7 +216,7 @@ final class PanelState: ObservableObject {
     @Published var crashNoticeDismissed = false
 }
 
-private struct MenuGestureRow: View {
+struct MenuGestureRow: View {
     @EnvironmentObject var store: SettingsStore
     let gesture: Gesture
     /// nil = normal setup (the dropdown shows no app setups).
@@ -242,7 +242,7 @@ private struct MenuGestureRow: View {
             }
             if needsSetup(config) {
                 Button("Finish setting this up in Settings") {
-                    NavigationModel.shared.pane = .gestures
+                    NavigationModel.shared.pane = .combos
                     openSettings()
                 }
                     .buttonStyle(.link)
