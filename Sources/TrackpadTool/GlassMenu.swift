@@ -32,6 +32,64 @@ final class GlassMenuState: ObservableObject {
     @Published var out: Set<MoveRow> = []
     /// While animating: the tile names are visible.
     @Published var named: Set<MoveRow> = []
+    /// Direction of the last combo step, for the name's slide.
+    @Published var comboStep = 1
+
+    // MARK: Row motion, shared by the row buttons, the gestures switch and
+    // the combo arrows.
+
+    private func animate(_ animation: Animation, _ change: () -> Void) {
+        GlassMenuController.shared.animate(animation, change)
+    }
+
+    /// Puts a row's tiles right under its button, unseen, ready to slide out.
+    func tuck(_ row: MoveRow) {
+        animating.insert(row)
+        out.remove(row)
+        named.remove(row)
+        visual[row] = true
+    }
+
+    /// The tiles slide out from under the button in one spring (about
+    /// 0.5 s); the names fade in on the way. `commit` runs at the end.
+    func slideOut(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true,
+                  commit: (() -> Void)? = nil) {
+        tuck(row)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.001) {
+            self.animate(.spring(response: 0.45, dampingFraction: 0.82)) { _ = self.out.insert(row) }
+            self.animate(.easeOut(duration: 0.18).delay(0.27)) { _ = self.named.insert(row) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.55) {
+            commit?()
+            if autoFinish { self.finish(row) }
+        }
+    }
+
+    /// The same motion back, faster (about 0.3 s): names first, then the
+    /// tiles slide under the button.
+    func slideIn(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true,
+                 commit: (() -> Void)? = nil) {
+        animating.insert(row)
+        out.insert(row)
+        named.insert(row)
+        visual[row] = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            self.animate(.easeIn(duration: 0.07)) { _ = self.named.remove(row) }
+            self.animate(.spring(response: 0.26, dampingFraction: 0.9).delay(0.03)) { _ = self.out.remove(row) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.3) {
+            self.visual[row] = false
+            commit?()
+            if autoFinish { self.finish(row) }
+        }
+    }
+
+    func finish(_ row: MoveRow) {
+        animating.remove(row)
+        visual[row] = nil
+        out.remove(row)
+        named.remove(row)
+    }
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -256,10 +314,19 @@ struct GlassMenuView: View {
             .help("Previous combo")
             .accessibilityLabel("Previous combo")
             VStack(spacing: 1) {
-                Text(index.map { combos[$0].name } ?? "Your own")
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                let name = index.map { combos[$0].name } ?? "Your own"
+                ZStack {
+                    Text(name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .id(name)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: state.comboStep > 0 ? .trailing : .leading).combined(with: .opacity),
+                            removal: .move(edge: state.comboStep > 0 ? .leading : .trailing).combined(with: .opacity)))
+                }
+                .frame(maxWidth: .infinity)
+                .clipped()
                 Text("Combo").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
@@ -269,7 +336,7 @@ struct GlassMenuView: View {
             .help("Next combo")
             .accessibilityLabel("Next combo")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassPress())
         .font(.system(size: 13))
         .padding(.horizontal, 12)
         .frame(width: (listWidth - gap) / 2, height: unit)
@@ -338,7 +405,7 @@ struct GlassMenuView: View {
         let on = store.settings.enabled
         return HStack(spacing: 8) {
             Button {
-                store.settings.enabled.toggle()
+                toggleGestures()
             } label: {
                 ZStack {
                     Circle().fill(on ? Color.white : Color.primary.opacity(0.12))
@@ -348,7 +415,7 @@ struct GlassMenuView: View {
                 }
                 .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GlassPress())
             .help(on ? "Pause all gestures" : "Turn gestures back on")
             .accessibilityLabel("Gestures")
             .accessibilityValue(on ? "On" : "Off")
@@ -450,7 +517,7 @@ struct GlassMenuView: View {
                 .opacity(state.contentShown ? 1 : 0)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassPress())
         .menuGlass(interactive: true, in: Circle())
         .glassEntrance(materialize: true)
         .glassMorph(id, in: glass)
@@ -487,8 +554,35 @@ struct GlassMenuView: View {
         GlassMenuController.shared.animate(GlassMotion.close) { state.expanded = nil }
     }
 
+    /// Pausing: every row's tiles slide back under their button, one after
+    /// the other. Turning back on: they slide out again, one after the other.
+    private func toggleGestures() {
+        let rows = MoveRow.allCases.filter { store.comboRowIsOn($0) }
+        guard state.animating.isEmpty, !rows.isEmpty else {
+            withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled.toggle() }
+            return
+        }
+        let stagger = 0.04
+        if store.settings.enabled {
+            for (i, row) in rows.enumerated() {
+                state.slideIn(row, after: Double(i) * stagger, autoFinish: false)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + Double(rows.count - 1) * stagger) {
+                withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled = false }
+                rows.forEach(state.finish)
+            }
+        } else {
+            rows.forEach(state.tuck)
+            withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled = true }
+            for (i, row) in rows.enumerated() {
+                state.slideOut(row, after: Double(i) * stagger)
+            }
+        }
+    }
+
     /// Loads the previous or next ready combo, asking first when it would
-    /// replace rows you changed by hand.
+    /// replace rows you changed by hand. Rows that go off slide in first;
+    /// rows that come on slide out after; the name slides the way you step.
     private func step(_ delta: Int) {
         let combos = MoveCatalog.combos
         guard !combos.isEmpty else { return }
@@ -503,7 +597,23 @@ struct GlassMenuView: View {
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        withAnimation(.easeInOut(duration: 0.2)) { store.applyCombo(combo) }
+        guard state.animating.isEmpty else { return }
+        state.comboStep = delta
+        let enabled = store.settings.enabled
+        let before = Set(MoveRow.allCases.filter { store.comboRowIsOn($0) })
+        let after = Set(MoveRow.allCases.filter { combo.moves[$0] != nil })
+        let goingOff = enabled ? MoveRow.allCases.filter { before.contains($0) && !after.contains($0) } : []
+        let comingOn = enabled ? MoveRow.allCases.filter { !before.contains($0) && after.contains($0) } : []
+        for row in goingOff { state.slideIn(row, autoFinish: false) }
+        let wait = goingOff.isEmpty ? 0 : 0.3
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            comingOn.forEach(state.tuck)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { store.applyCombo(combo) }
+            goingOff.forEach(state.finish)
+            for (i, row) in comingOn.enumerated() {
+                state.slideOut(row, after: Double(i) * 0.04)
+            }
+        }
         Log.breadcrumb("Glass menu: loaded a ready combo")
     }
 
@@ -681,6 +791,8 @@ private struct GlassComboRow: View {
     let row: MoveRow
     let contentShown: Bool
     let glass: Namespace.ID
+    /// For the white selection that glides from tile to tile.
+    @Namespace private var selection
 
     private static let height: CGFloat = 76
     private static let button: CGFloat = 76
@@ -767,57 +879,16 @@ private struct GlassComboRow: View {
 
     // MARK: Switching
 
-    private func animate(_ animation: Animation, _ change: () -> Void) {
-        GlassMenuController.shared.animate(animation, change)
-    }
-
-    /// One spring: quick at the start, settling softly (about 0.5 s).
     private func switchOn() {
-        guard !state.animating.contains(row), store.settings.enabled else {
-            if !store.settings.enabled { store.setComboRow(row, on: true) }
-            return
-        }
-        // The tiles appear right under the button, without animation...
-        state.animating.insert(row)
-        state.out.remove(row)
-        state.named.remove(row)
-        state.visual[row] = true
-        DispatchQueue.main.async {
-            // ...then slide out of it, and the names fade in on the way.
-            animate(.spring(response: 0.45, dampingFraction: 0.82)) { _ = state.out.insert(row) }
-            animate(.easeOut(duration: 0.18).delay(0.27)) { _ = state.named.insert(row) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-            store.setComboRow(row, on: true)
-            finish()
-        }
+        guard store.settings.enabled else { store.setComboRow(row, on: true); return }
+        guard !state.animating.contains(row) else { return }
+        state.slideOut(row) { store.setComboRow(row, on: true) }
     }
 
-    /// The same motion back, faster (about 0.3 s): names first, then the
-    /// tiles slide back under the button.
     private func switchOff() {
-        guard !state.animating.contains(row), store.settings.enabled else {
-            if !store.settings.enabled { store.setComboRow(row, on: false) }
-            return
-        }
-        state.animating.insert(row)
-        state.out.insert(row)
-        state.named.insert(row)
-        state.visual[row] = true
-        animate(.easeIn(duration: 0.07)) { _ = state.named.remove(row) }
-        animate(.spring(response: 0.26, dampingFraction: 0.9).delay(0.03)) { _ = state.out.remove(row) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            state.visual[row] = false
-            store.setComboRow(row, on: false)
-            finish()
-        }
-    }
-
-    private func finish() {
-        state.animating.remove(row)
-        state.visual[row] = nil
-        state.out.remove(row)
-        state.named.remove(row)
+        guard store.settings.enabled else { store.setComboRow(row, on: false); return }
+        guard !state.animating.contains(row) else { return }
+        state.slideIn(row) { store.setComboRow(row, on: false) }
     }
 
     private func chip(_ move: Move, selected: Bool) -> some View {
@@ -827,7 +898,7 @@ private struct GlassComboRow: View {
                 state.explained = explaining ? nil : move.id
             } else {
                 state.explained = nil
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { store.applyMove(move) }
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { store.applyMove(move) }
                 Log.breadcrumb("Glass menu: picked a tile")
             }
         } label: {
@@ -840,10 +911,17 @@ private struct GlassComboRow: View {
             .foregroundStyle(selected ? Color.accentColor : Color.primary)
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.12)))
+            .background(
+                ZStack {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    if selected {
+                        Capsule().fill(Color.white)
+                            .matchedGeometryEffect(id: "selected", in: selection)
+                    }
+                })
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassPress())
         .help(selected ? "Click again to see what it does" : move.summary)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .popover(isPresented: Binding(
@@ -852,5 +930,15 @@ private struct GlassComboRow: View {
         ), arrowEdge: .bottom) {
             MoveExplanation(row: row, move: move).environmentObject(store)
         }
+    }
+}
+
+/// A press that gives a little: the control dips in while held and springs
+/// back when let go.
+struct GlassPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
