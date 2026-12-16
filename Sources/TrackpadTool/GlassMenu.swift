@@ -13,6 +13,11 @@ final class GlassMenuState: ObservableObject {
     static let shared = GlassMenuState()
     /// The glass is on screen (drives the materialize animation).
     @Published var isShown = false
+    /// The icons and text on the glass; they arrive just after the glass.
+    @Published var contentShown = false
+    /// Tiles melt into each other (growing a row) instead of materializing
+    /// (opening and closing the menu).
+    @Published var morphing = false
     /// The row grown into a panel, or nil for the grid.
     @Published var expanded: MoveRow?
     /// The tile whose ⓘ explanation is open.
@@ -55,8 +60,16 @@ final class GlassMenuController {
         let state = GlassMenuState.shared
         state.expanded = nil
         state.explained = nil
+        state.morphing = false
+        state.contentShown = false
         w.makeKeyAndOrderFront(nil)
-        animate(GlassMotion.open) { state.isShown = true }
+        // First the glass, out of thin air; then what's on it.
+        animate(GlassMotion.appear) { state.isShown = true }
+        let token = closeToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+            guard let self = self, self.closeToken == token else { return }
+            self.animate(.easeOut(duration: 0.22)) { state.contentShown = true }
+        }
         startWatching()
     }
 
@@ -65,13 +78,19 @@ final class GlassMenuController {
         stopWatching()
         let state = GlassMenuState.shared
         state.explained = nil
-        animate(GlassMotion.close) {
-            state.expanded = nil
-            state.isShown = false
-        }
+        state.morphing = false
         closeToken += 1
         let token = closeToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+        // First what's on the glass, then the glass itself.
+        animate(.easeIn(duration: 0.1)) { state.contentShown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self = self, self.closeToken == token else { return }
+            self.animate(GlassMotion.close) {
+                state.expanded = nil
+                state.isShown = false
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self = self, self.closeToken == token else { return }
             self.window?.orderOut(nil)
         }
@@ -106,6 +125,8 @@ final class GlassMenuController {
             guard event.keyCode == 53 else { return event }   // Escape
             let state = GlassMenuState.shared
             if state.expanded != nil {
+                state.morphing = true
+                state.explained = nil
                 self?.animate(GlassMotion.close) { state.expanded = nil }
             } else {
                 self?.close()
@@ -152,12 +173,12 @@ struct GlassMenuView: View {
                         if !status.accessibilityTrusted { permissionNotice }
                         if let row = state.expanded {
                             GlassRowPanel(row: row, close: collapse, openSettings: openSettings)
+                                .glassEntrance(materialize: !state.morphing)
                                 .glassMorph("row.\(row.rawValue)", in: glass)
                         } else {
                             grid
                         }
                     }
-                    .transition(.scale(scale: 0.85, anchor: .top).combined(with: .opacity))
                 }
             }
             Spacer(minLength: 0)
@@ -231,7 +252,9 @@ struct GlassMenuView: View {
         }
         .padding(.leading, 10)
         .frame(width: wide, height: unit)
-        .glassSurface(in: Capsule())
+        .opacity(state.contentShown ? 1 : 0)
+        .menuGlass(in: Capsule())
+        .glassEntrance(materialize: true)
         .glassMorph("header", in: glass)
     }
 
@@ -252,9 +275,11 @@ struct GlassMenuView: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(width: wide, height: unit)
+        .opacity(state.contentShown ? 1 : 0)
         .contentShape(Capsule())
         .onTapGesture { expand(row) }
-        .glassSurface(interactive: true, in: Capsule())
+        .menuGlass(interactive: true, in: Capsule())
+        .glassEntrance(materialize: !state.morphing)
         .glassMorph("row.\(row.rawValue)", in: glass)
         .help("Choose a tile for \(row.title.lowercased())")
         .accessibilityElement(children: .combine)
@@ -301,7 +326,9 @@ struct GlassMenuView: View {
         }
         .padding(14)
         .frame(width: wide, height: wide)
-        .glassSurface(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .opacity(state.contentShown ? 1 : 0)
+        .menuGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .glassEntrance(materialize: true)
         .glassMorph("combo", in: glass)
     }
 
@@ -310,10 +337,12 @@ struct GlassMenuView: View {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: unit, height: unit)
+                .opacity(state.contentShown ? 1 : 0)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassSurface(interactive: true, in: Circle())
+        .menuGlass(interactive: true, in: Circle())
+        .glassEntrance(materialize: true)
         .glassMorph(id, in: glass)
         .help(title)
         .accessibilityLabel(title)
@@ -329,18 +358,22 @@ struct GlassMenuView: View {
         }
         .padding(.horizontal, 16)
         .frame(width: full, height: 44)
-        .glassSurface(tint: .orange, in: Capsule())
+        .opacity(state.contentShown ? 1 : 0)
+        .glassSurface(.clear, tint: .orange, dimming: 0.12, in: Capsule())
+        .glassEntrance(materialize: true)
         .glassMorph("permission", in: glass)
     }
 
     // MARK: Actions
 
     private func expand(_ row: MoveRow) {
+        state.morphing = true
         GlassMenuController.shared.animate(GlassMotion.open) { state.expanded = row }
     }
 
     private func collapse() {
         state.explained = nil
+        state.morphing = true
         GlassMenuController.shared.animate(GlassMotion.close) { state.expanded = nil }
     }
 
@@ -461,7 +494,8 @@ private struct GlassRowPanel: View {
         }
         .padding(14)
         .frame(width: full)
-        .glassSurface(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .opacity(state.contentShown ? 1 : 0)
+        .menuGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     private func tileRow(_ move: Move, selected: Bool) -> some View {
@@ -499,6 +533,14 @@ private struct GlassRowPanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// The menu's glass: clear glass with a light dimming beneath, so more of
+    /// the desktop shows through than with regular glass.
+    func menuGlass<S: InsettableShape>(interactive: Bool = false, in shape: S) -> some View {
+        glassSurface(.clear, interactive: interactive, dimming: 0.12, in: shape)
     }
 }
 

@@ -10,6 +10,8 @@ enum GlassMotion {
     /// Opening and morphing: a little overshoot.
     static let open = Animation.spring(response: 0.38, dampingFraction: 0.72)
     static let close = Animation.spring(response: 0.30, dampingFraction: 0.90)
+    /// Glass appearing out of thin air: a little slower, so the light can bend in.
+    static let appear = Animation.spring(response: 0.45, dampingFraction: 0.80)
 }
 
 /// Glass shows on macOS 26 and later; earlier versions use materials.
@@ -22,6 +24,7 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
     let look: GlassLook
     let tint: Color?
     let interactive: Bool
+    let dimming: Double
     let shape: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -31,7 +34,7 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
             // The system handles Reduce Transparency and Increase Contrast here.
             content
                 .glassEffect(glass, in: shape)
-                .background(shape.fill(Color.black.opacity(look == .clear ? 0.35 : 0)))
+                .background(shape.fill(Color.black.opacity(look == .clear ? dimming : 0)))
         } else {
             content
                 .background(shape.fill((tint ?? .clear).opacity(0.25)))
@@ -53,10 +56,25 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    /// Apply last, after padding, font and frame.
+    /// Apply last, after padding, font and frame. `dimming` (black beneath
+    /// the glass) is only used by `.clear`: more = more readable, less = more
+    /// see-through.
     func glassSurface<S: InsettableShape>(_ look: GlassLook = .regular, tint: Color? = nil,
-                                          interactive: Bool = false, in shape: S) -> some View {
-        modifier(GlassSurface(look: look, tint: tint, interactive: interactive, shape: shape))
+                                          interactive: Bool = false, dimming: Double = 0.35,
+                                          in shape: S) -> some View {
+        modifier(GlassSurface(look: look, tint: tint, interactive: interactive,
+                              dimming: dimming, shape: shape))
+    }
+
+    /// How glass enters and leaves: `materialize` lets light bend in out of
+    /// thin air; otherwise it melts into a partner with the same glass ID.
+    @ViewBuilder
+    func glassEntrance(materialize: Bool) -> some View {
+        if #available(macOS 26.0, *) {
+            glassEffectTransition(materialize ? .materialize : .matchedGeometry)
+        } else {
+            transition(.opacity)
+        }
     }
 
     /// Gives a glass shape an identity, so it can melt into others in the same GlassGroup.
