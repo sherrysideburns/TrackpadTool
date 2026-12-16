@@ -158,8 +158,8 @@ final class VolumeHUD {
     /// Counts shows, so a hide that finishes after a new show doesn't hide it.
     private var generation = 0
     private var hideWork: DispatchWorkItem?
-    static let button: CGFloat = 56
-    static let barWidth: CGFloat = 260
+    static let button: CGFloat = 76
+    static let barWidth: CGFloat = 300
     static let gap: CGFloat = 12
     private static let size = NSSize(width: button + gap + barWidth + glassMargin * 2,
                                      height: button + glassMargin * 2)
@@ -256,32 +256,52 @@ private struct VolumeHUDView: View {
             HStack(spacing: VolumeHUD.gap) {
                 if model.isShown {
                     Image(systemName: symbol)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 24, weight: .semibold))
                         .frame(width: VolumeHUD.button, height: VolumeHUD.button)
                         .glassSurface(in: Circle())
                         .glassEntrance(materialize: true)
                         .glassMorph("button", in: glass)
                 }
                 if model.isShown && model.open {
-                    HStack(spacing: 12) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.22))
-                                Capsule().fill(Color.white)
-                                    .frame(width: max(18, geo.size.width * level))
-                                    .opacity(level > 0 ? 1 : 0)
-                            }
+                    // Like Control Center's Display slider: title, a thin
+                    // track with a white handle, small and large icons.
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Sound").font(.system(size: 13, weight: .semibold))
+                            Spacer()
+                            Text("\(Int((model.level * 100).rounded())) %")
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.numericText())
                         }
-                        .frame(height: 18)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: level)
-                        Text("\(Int((model.level * 100).rounded()))")
-                            .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                            .contentTransition(.numericText())
-                            .frame(width: 32, alignment: .trailing)
+                        HStack(spacing: 10) {
+                            Image(systemName: "speaker.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            GeometryReader { geo in
+                                let thumb: CGFloat = 30
+                                let x = (geo.size.width - thumb) * level
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.25))
+                                        .frame(height: 5)
+                                    Capsule().fill(Color.white)
+                                        .frame(width: x + thumb / 2, height: 5)
+                                    Capsule().fill(Color.white)
+                                        .frame(width: thumb, height: 20)
+                                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                                        .offset(x: x)
+                                }
+                                .frame(height: geo.size.height)
+                            }
+                            .frame(height: 20)
+                            .animation(.spring(response: 0.25, dampingFraction: 0.85), value: level)
+                            Image(systemName: "speaker.wave.3.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
                     }
                     .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
                     .frame(width: VolumeHUD.barWidth, height: VolumeHUD.button)
-                    .glassSurface(in: Capsule())
+                    .glassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     // Pulled out of the button: it melts from its neighbour.
                     .glassEntrance(materialize: false)
                     .glassMorph("bar", in: glass)
