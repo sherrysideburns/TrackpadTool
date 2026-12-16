@@ -218,9 +218,7 @@ struct GlassMenuView: View {
                 comboBar
             }
             ForEach(MoveRow.allCases) { row in
-                GlassComboRow(row: row, contentShown: state.contentShown)
-                    .glassEntrance(materialize: true)
-                    .glassMorph("row.\(row.rawValue)", in: glass)
+                GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
             }
             HStack(spacing: gap) {
                 roundButton("Settings", symbol: "gearshape", id: "settings") { openSettings() }
@@ -663,76 +661,82 @@ extension SettingsStore {
     }
 }
 
-/// One row as a glass tile, like on the Combos page: its title, the
-/// gesture picture as its switch (green check = on), and its tiles to pick
-/// right there. Click the chosen tile again for what it does.
+/// One row, like on the Combos page, made of two pieces of glass: the
+/// gesture picture as its switch, and its tiles. Switching a row on, the
+/// tiles pull out of the picture like a droplet (as the volume slider does);
+/// switching it off, they melt back in. Click the chosen tile again for
+/// what it does.
 private struct GlassComboRow: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject private var state = GlassMenuState.shared
     let row: MoveRow
     let contentShown: Bool
+    let glass: Namespace.ID
+
+    private static let height: CGFloat = 76
+    private static let button: CGFloat = 76
 
     var body: some View {
         let on = store.comboRowIsOn(row) && store.settings.enabled
         let current = store.currentMove(row)
         let chosen = store.comboRowIsOn(row) ? current : store.rememberedMove(row)
         let moves = store.visibleTiles(for: row, keeping: chosen?.id)
-        VStack(alignment: .leading, spacing: 8) {
-            Text(row.title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(on ? Color.primary : Color.secondary)
-            HStack(spacing: 12) {
-                Button {
-                    store.setComboRow(row, on: !store.comboRowIsOn(row))
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        GestureArt(row: row, muted: !on)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .frame(width: 64, height: 46)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(on ? Color.white : Color.white.opacity(0.1)))
-                        ZStack {
-                            Circle().fill(on ? Color.green : Color.clear)
-                            Circle().strokeBorder(on ? Color.clear : Color.white.opacity(0.4), lineWidth: 1)
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 8, weight: .heavy))
-                                .foregroundColor(.white)
-                                .opacity(on ? 1 : 0)
-                        }
-                        .frame(width: 16, height: 16)
-                        .offset(x: 5, y: -5)
-                    }
-                    .contentShape(Rectangle())
+        HStack(spacing: gap) {
+            Button {
+                let turnOn = !store.comboRowIsOn(row)
+                GlassMenuController.shared.animate(turnOn ? GlassMotion.open : GlassMotion.close) {
+                    store.setComboRow(row, on: turnOn)
                 }
-                .buttonStyle(.plain)
-                .help(on ? "On: click to leave these gestures to macOS" : "Off: click to switch on")
-                .accessibilityLabel(row.title)
-                .accessibilityValue(on ? "On" : "Off")
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(moves) { move in
-                            chip(move, selected: on && move.id == current?.id)
+            } label: {
+                GestureArt(row: row, muted: !on)
+                    .padding(14)
+                    .frame(width: Self.button, height: Self.height)
+                    .opacity(contentShown ? (on ? 1 : 0.6) : 0)
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .menuGlass(interactive: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .glassEntrance(materialize: true)
+            .glassMorph("button.\(row.rawValue)", in: glass)
+            .help(on ? "\(row.title): on. Click to leave these gestures to macOS"
+                     : "\(row.title): off. Click to switch on")
+            .accessibilityLabel(row.title)
+            .accessibilityValue(on ? "On" : "Off")
+
+            if on {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(moves) { move in
+                                chip(move, selected: move.id == current?.id)
+                            }
+                            if current == nil {
+                                Text("Custom")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 34)
+                                    .background(Capsule().fill(Color.white))
+                            }
                         }
-                        if store.comboRowIsOn(row) && current == nil {
-                            Text("Custom")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 12)
-                                .frame(height: 34)
-                                .background(Capsule().fill(Color.white))
-                        }
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 2)
                     }
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 2)
                 }
+                .padding(.horizontal, 12)
+                .frame(width: listWidth - Self.button - gap, height: Self.height, alignment: .leading)
+                .opacity(contentShown ? 1 : 0)
+                .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                // Pulled out of the picture: it melts from its neighbour.
+                .glassEntrance(materialize: false)
+                .glassMorph("tiles.\(row.rawValue)", in: glass)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
         .frame(width: listWidth, alignment: .leading)
-        .opacity(contentShown ? 1 : 0)
-        .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func chip(_ move: Move, selected: Bool) -> some View {
