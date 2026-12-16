@@ -24,6 +24,8 @@ final class GlassMenuState: ObservableObject {
     @Published var explained: String?
     /// Advanced mode: one glass panel with every gesture instead of tiles.
     @Published var advanced = false
+    /// The row whose button flashes white because it was just switched.
+    @Published var flashing: MoveRow?
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -684,13 +686,27 @@ private struct GlassComboRow: View {
         HStack(spacing: gap) {
             Button {
                 let turnOn = !store.comboRowIsOn(row)
+                flash()
                 GlassMenuController.shared.animate(turnOn ? GlassMotion.open : GlassMotion.close) {
                     store.setComboRow(row, on: turnOn)
                 }
             } label: {
+                let flashing = state.flashing == row
                 GestureArt(row: row, muted: !on)
                     .padding(14)
                     .frame(width: Self.button, height: Self.height)
+                    // On: lit white like Control Center, the gesture in blue.
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white)
+                        .padding(4)
+                        .opacity(on ? 1 : 0))
+                    // Just clicked: a bright flash of light, like a pressed glass button.
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(Color.white)
+                        .blur(radius: 8)
+                        .opacity(flashing ? 0.95 : 0)
+                        .allowsHitTesting(false))
+                    .scaleEffect(flashing ? 1.06 : 1)
                     .opacity(contentShown ? (on ? 1 : 0.6) : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
@@ -737,6 +753,16 @@ private struct GlassComboRow: View {
             }
         }
         .frame(width: listWidth, alignment: .leading)
+    }
+
+    /// A quick flash of white light on the button, then it fades.
+    private func flash() {
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(still ? nil : .easeOut(duration: 0.08)) { state.flashing = row }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            guard state.flashing == row else { return }
+            withAnimation(still ? nil : .easeOut(duration: 0.45)) { state.flashing = nil }
+        }
     }
 
     private func chip(_ move: Move, selected: Bool) -> some View {
