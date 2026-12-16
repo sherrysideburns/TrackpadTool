@@ -106,7 +106,7 @@ struct MenuBarPanel: View {
 
     /// Without Advanced mode: the combo, one row per kind of gesture.
     private var comboList: some View {
-        let combos = MoveCatalog.combos
+        let combos = store.allCombos
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Your combo").font(.system(size: 12, weight: .semibold))

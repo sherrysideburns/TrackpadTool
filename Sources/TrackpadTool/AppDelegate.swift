@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
         // Combo files of earlier versions become tiles (once).
         if !SettingsStore.shared.isFirstLaunch { SettingsStore.shared.moveOldComboFiles() }
+        SettingsStore.shared.migrateUserCombos()
         SettingsStore.shared.switchAllModulesOnOnce()
 
         if SettingsStore.shared.isFirstLaunch {

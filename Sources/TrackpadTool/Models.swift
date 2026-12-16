@@ -848,7 +848,14 @@ struct Settings: Codable, Equatable {
     /// switched off so switching it on brings it back.
     var comboCustom: [String: [String: ActionConfig]] = [:]
     /// Combos made on Combo creator or imported; their tiles show on Combos.
+    /// Combos of earlier 0.3 builds; turned into tiles and combos at launch.
     var userCombos: [UserCombo] = []
+    /// Tiles of your own and imported (one row's setup each).
+    var myTiles: [UserTile] = []
+    /// Combos of your own and imported (a set of tiles).
+    var myCombos: [SavedCombo] = []
+    /// Per row, its own setup ("Custom"), kept while a tile is chosen.
+    var customSetups: [String: [String: ActionConfig]] = [:]
     /// Tiles (move ids) taken off the Combos page with the eye button.
     var hiddenTiles: [String] = []
     /// The combo files of earlier versions were turned into tiles once.
@@ -934,6 +941,9 @@ struct Settings: Codable, Equatable {
         comboChoices = (try? c.decodeIfPresent([String: String].self, forKey: .comboChoices)) ?? [:]
         comboCustom = (try? c.decodeIfPresent([String: [String: ActionConfig]].self, forKey: .comboCustom)) ?? [:]
         userCombos = ((try? c.decodeIfPresent([Lossy<UserCombo>].self, forKey: .userCombos)) ?? []).compactMap(\.value)
+        myTiles = ((try? c.decodeIfPresent([Lossy<UserTile>].self, forKey: .myTiles)) ?? []).compactMap(\.value)
+        myCombos = ((try? c.decodeIfPresent([Lossy<SavedCombo>].self, forKey: .myCombos)) ?? []).compactMap(\.value)
+        customSetups = (try? c.decodeIfPresent([String: [String: ActionConfig]].self, forKey: .customSetups)) ?? [:]
         hiddenTiles = (try? c.decodeIfPresent([String].self, forKey: .hiddenTiles)) ?? []
         oldComboFilesMoved = (try? c.decodeIfPresent(Bool.self, forKey: .oldComboFilesMoved)) ?? false
         allModulesSwitchedOn = (try? c.decodeIfPresent(Bool.self, forKey: .allModulesSwitchedOn)) ?? false

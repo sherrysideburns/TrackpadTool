@@ -270,6 +270,7 @@ extension SettingsStore {
     /// Puts a tile on its row (and switches the row on).
     func applyMove(_ move: Move) {
         var s = settings
+        rememberCustom(move.row, into: &s)
         Self.write(move, into: &s)
         settings = s
         Log.breadcrumb("Combo: \(move.row.title) → \(move.name)")
@@ -309,7 +310,8 @@ extension SettingsStore {
     func applyCombo(_ combo: ReadyCombo) {
         var s = settings
         for row in MoveRow.allCases {
-            if let id = combo.moves[row], let move = MoveCatalog.move(id) {
+            if let id = combo.moves[row], let move = findMove(id) {
+                rememberCustom(row, into: &s)
                 Self.write(move, into: &s)
             } else {
                 for g in row.gestures { s.bindings[g.key] = nil }

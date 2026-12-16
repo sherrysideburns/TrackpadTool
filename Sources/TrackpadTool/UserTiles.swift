@@ -1,14 +1,62 @@
 import AppKit
 import UniformTypeIdentifiers
 
-// MARK: - Combos of your own
+// MARK: - Tiles and combos of your own
 //
-// On Combo creator you save the rows of your setup you pick as a combo;
-// each row becomes a tile on the Combos page. Imported combos work the
-// same. Every tile, ready-made or your own, can be hidden from the Combos
+// A tile is one row's setup (for example your own three-finger swipes). A
+// combo is a set of tiles: per row one tile, or off. You save a tile on the
+// Combos page ("Save as tile"), and put tiles together into a combo in Combo
+// creator. Every tile, ready-made or your own, can be hidden from the Combos
 // page with the eye button.
 
-/// A combo you made or imported: one tile per row it holds.
+enum TileSource: String, Codable { case mine, imported }
+
+/// One row's setup of your own, or imported.
+struct UserTile: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var row: String
+    var source: TileSource = .mine
+    var date: Date = Date()
+    var createdWith: String?
+    /// Gesture key → action.
+    var configs: [String: ActionConfig]
+
+    var moveRow: MoveRow? { MoveRow(rawValue: row) }
+    var moveID: String { "user.\(id)" }
+
+    var move: Move? {
+        guard let r = moveRow else { return nil }
+        var c: [Gesture: ActionConfig] = [:]
+        for g in r.gestures { if let x = configs[g.key], x.kind != .macDefault { c[g] = x } }
+        return Move(id: moveID, row: r, name: name,
+                    summary: source == .mine ? "your own" : "imported",
+                    symbol: source == .mine ? "person.crop.square" : "square.and.arrow.down",
+                    category: .other,
+                    why: source == .mine ? "A tile you saved on the Combos page." : "A tile you imported.",
+                    actions: c.mapValues(\.kind), configs: c)
+    }
+}
+
+/// A set of tiles: per row a tile (by move id), rows left out are off.
+struct SavedCombo: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var source: TileSource = .mine
+    var date: Date = Date()
+    var createdWith: String?
+    /// Row → move id (a ready-made tile like "threeSwipes.windows", or "user.<tile id>").
+    var picks: [String: String]
+
+    var asReady: ReadyCombo {
+        var m: [MoveRow: String] = [:]
+        for (k, v) in picks { if let r = MoveRow(rawValue: k) { m[r] = v } }
+        return ReadyCombo(id: "mine.\(id)", name: name, moves: m)
+    }
+}
+
+/// The combos of 0.3 builds before tiles and combos were separate; turned
+/// into tiles plus a combo at launch (see migrateUserCombos).
 struct UserCombo: Codable, Identifiable, Equatable {
     enum Source: String, Codable { case mine, imported }
 
@@ -68,7 +116,7 @@ extension SettingsStore {
 
     /// Every tile of a row: ready-made first, then your own and imported.
     func allTiles(for row: MoveRow) -> [Move] {
-        MoveCatalog.moves(for: row) + settings.userCombos.compactMap { $0.move(row) }
+        MoveCatalog.moves(for: row) + settings.myTiles.filter { $0.row == row.rawValue }.compactMap(\.move)
     }
 
     /// The tiles shown on Combos: hidden ones left out, except the chosen one.
@@ -78,9 +126,10 @@ extension SettingsStore {
 
     func findMove(_ id: String) -> Move? {
         if let m = MoveCatalog.move(id) { return m }
-        for c in settings.userCombos { if let m = c.moves.first(where: { $0.id == id }) { return m } }
-        return nil
+        return settings.myTiles.first { $0.moveID == id }?.move
     }
+
+    func userTile(_ moveID: String) -> UserTile? { settings.myTiles.first { $0.moveID == moveID } }
 
     func isHidden(_ id: String) -> Bool { settings.hiddenTiles.contains(id) }
 
@@ -92,61 +141,110 @@ extension SettingsStore {
         settings = s
     }
 
-    /// What one gesture of the row does now, in a few words.
-    func setupLines(_ row: MoveRow) -> [String] {
-        row.gestures.compactMap { g in
-            let c = settings.bindings[g.key] ?? .macDefault
-            guard c.kind != .macDefault else { return nil }
-            let text = c.readable.replacingOccurrences(of: "…", with: "")
-            return row.kind == .click ? text : "\(row.mark(g)) \(text)"
-        }
+    // MARK: Combos
+
+    /// The predefined combos, then yours and imported ones.
+    var allCombos: [ReadyCombo] { MoveCatalog.combos + settings.myCombos.map(\.asReady) }
+
+    /// Combos that use a tile (to warn before deleting it).
+    func combos(using moveID: String) -> [String] {
+        allCombos.filter { $0.moves.values.contains(moveID) }.map(\.name)
     }
 
-    // MARK: Saving, deleting
+    // MARK: Custom
 
-    /// A name not used yet by another combo of yours: "Name", "Name 2"…
-    func uniqueComboName(_ name: String) -> String {
+    /// A row's own setup ("Custom") remembered while a tile is chosen.
+    func customSetup(_ row: MoveRow) -> [String: ActionConfig]? {
+        let c = settings.customSetups[row.rawValue]
+        return (c?.isEmpty ?? true) ? nil : c
+    }
+
+    /// Puts a row back on its own setup.
+    func applyCustom(_ row: MoveRow) {
+        guard let saved = customSetup(row) else { return }
+        var s = settings
+        for g in row.gestures { s.bindings[g.key] = saved[g.key] }
+        s.modules[row.module.rawValue] = true
+        for c in saved.values { if let m = c.kind.module { s.modules[m.rawValue] = true } }
+        settings = s
+    }
+
+    /// Remembers the row's setup as its Custom one when it's not a tile.
+    func rememberCustom(_ row: MoveRow, into s: inout Settings) {
+        guard comboRowIsOn(row), currentMove(row) == nil else { return }
+        var saved: [String: ActionConfig] = [:]
+        for g in row.gestures { if let c = s.bindings[g.key], c.kind != .macDefault { saved[g.key] = c } }
+        if !saved.isEmpty { s.customSetups[row.rawValue] = saved }
+    }
+
+    // MARK: Names
+
+    private func unique(_ name: String, among used: [String]) -> String {
         let base = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        let used = Set(settings.userCombos.map { $0.name.lowercased() })
-        guard used.contains(base.lowercased()) else { return base }
+        let taken = Set(used.map { $0.lowercased() })
+        guard taken.contains(base.lowercased()) else { return base }
         var n = 2
-        while used.contains("\(base) \(n)".lowercased()) { n += 1 }
+        while taken.contains("\(base) \(n)".lowercased()) { n += 1 }
         return "\(base) \(n)"
     }
 
-    /// Saves the chosen rows of the current setup as a combo of your own.
+    func uniqueTileName(_ name: String, row: MoveRow) -> String {
+        unique(name, among: allTiles(for: row).map(\.name))
+    }
+
+    func uniqueComboName(_ name: String) -> String { unique(name, among: allCombos.map(\.name)) }
+
+    // MARK: Saving, deleting
+
+    /// Saves a row's current setup as a tile of your own and chooses it.
     @discardableResult
-    func saveCombo(named name: String, rows: [MoveRow]) -> UserCombo? {
-        var tiles: [String: [String: ActionConfig]] = [:]
-        for row in rows where comboRowIsOn(row) {
-            var raw: [String: ActionConfig] = [:]
-            for g in row.gestures { if let c = settings.bindings[g.key], c.kind != .macDefault { raw[g.key] = c } }
-            if !raw.isEmpty { tiles[row.rawValue] = raw }
-        }
-        guard !tiles.isEmpty else { return nil }
-        let combo = UserCombo(name: uniqueComboName(name), source: .mine, createdWith: Self.appVersion, tiles: tiles)
+    func saveTile(_ row: MoveRow, named name: String) -> UserTile? {
+        var configs: [String: ActionConfig] = [:]
+        for g in row.gestures { if let c = settings.bindings[g.key], c.kind != .macDefault { configs[g.key] = c } }
+        guard !configs.isEmpty else { return nil }
+        let tile = UserTile(name: uniqueTileName(name, row: row), row: row.rawValue,
+                            createdWith: Self.appVersion, configs: configs)
         var s = settings
-        s.userCombos.insert(combo, at: 0)
-        // The rows now show the new tile as chosen.
-        for row in combo.rows { s.comboChoices[row.rawValue] = "user.\(combo.id).\(row.rawValue)" }
+        s.myTiles.append(tile)
+        s.comboChoices[row.rawValue] = tile.moveID
+        s.customSetups[row.rawValue] = configs
         settings = s
-        Log.breadcrumb("Combo creator: saved a combo with \(tiles.count) tile(s)")
+        Log.breadcrumb("Saved a tile for \(row.title)")
+        return tile
+    }
+
+    func deleteTile(_ tile: UserTile) {
+        var s = settings
+        s.myTiles.removeAll { $0.id == tile.id }
+        s.hiddenTiles.removeAll { $0 == tile.moveID }
+        for (row, id) in s.comboChoices where id == tile.moveID { s.comboChoices[row] = nil }
+        for i in s.myCombos.indices {
+            for (row, id) in s.myCombos[i].picks where id == tile.moveID { s.myCombos[i].picks[row] = nil }
+        }
+        settings = s
+        Log.breadcrumb("Deleted a tile")
+    }
+
+    @discardableResult
+    func saveCombo(named name: String, picks: [MoveRow: String]) -> SavedCombo {
+        var p: [String: String] = [:]
+        for (r, id) in picks { p[r.rawValue] = id }
+        let combo = SavedCombo(name: uniqueComboName(name), createdWith: Self.appVersion, picks: p)
+        var s = settings
+        s.myCombos.append(combo)
+        settings = s
+        Log.breadcrumb("Saved a combo with \(p.count) tile(s)")
         return combo
     }
 
-    func deleteCombo(_ combo: UserCombo) {
+    func deleteCombo(_ combo: SavedCombo) {
         var s = settings
-        s.userCombos.removeAll { $0.id == combo.id }
-        let prefix = "user.\(combo.id)."
-        s.hiddenTiles.removeAll { $0.hasPrefix(prefix) }
-        for (row, id) in s.comboChoices where id.hasPrefix(prefix) { s.comboChoices[row] = nil }
+        s.myCombos.removeAll { $0.id == combo.id }
         settings = s
-        Log.breadcrumb("Combo creator: deleted a \(combo.source.rawValue) combo")
+        Log.breadcrumb("Deleted a combo")
     }
 
-    static var appVersion: String {
-        AppInfo.version
-    }
+    static var appVersion: String { AppInfo.version }
 
     // MARK: Files
 
@@ -178,8 +276,9 @@ extension SettingsStore {
         return out
     }
 
-    /// Reads a .tpt file and, after you confirm, adds its tiles under Imported.
-    /// Returns a message to show, or nil when you cancelled.
+    /// Reads a .tpt file and, after you confirm, adds its tiles (one per row,
+    /// named after the file) and a combo of them. Returns a message, or nil
+    /// when you cancelled.
     func importCombo(from url: URL) -> String? {
         Log.breadcrumb("Combo creator: import \(url.pathExtension)")
         let file: ProfileFile
@@ -196,7 +295,7 @@ extension SettingsStore {
         let rows = MoveRow.allCases.filter { tiles[$0.rawValue] != nil }
         let alert = NSAlert()
         alert.messageText = "Import “\(name)”?"
-        var info = "Adds a tile to: " + rows.map(\.title).joined(separator: ", ") + "."
+        var info = "Adds a tile to: " + rows.map(\.title).joined(separator: ", ") + ", and a combo of them."
         if let v = file.createdWith { info += "\nMade with TrackpadTool \(v)." }
         let checks = Self.checks(tiles)
         if !checks.isEmpty { info += "\n\nCheck these first:\n" + checks.map { "• " + $0 }.joined(separator: "\n") }
@@ -205,35 +304,74 @@ extension SettingsStore {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         var s = settings
-        s.userCombos.insert(UserCombo(name: name, source: .imported, createdWith: file.createdWith, tiles: tiles), at: 0)
+        var picks: [String: String] = [:]
+        for row in rows {
+            let tile = UserTile(name: uniqueTileName(file.name, row: row), row: row.rawValue, source: .imported,
+                                createdWith: file.createdWith, configs: tiles[row.rawValue] ?? [:])
+            s.myTiles.append(tile)
+            picks[row.rawValue] = tile.moveID
+        }
+        s.myCombos.append(SavedCombo(name: name, source: .imported, createdWith: file.createdWith, picks: picks))
         settings = s
-        return "Imported “\(name)”: its tiles are on the Combos page."
+        return "Imported “\(name)”: its tiles are on the Combos page, and the combo is under Combos."
     }
 
-    /// Writes a combo to a .tpt file that TrackpadTool can import.
-    func exportCombo(_ combo: UserCombo, to url: URL) -> String {
+    /// Writes rows of tiles to a .tpt file that TrackpadTool can import.
+    private func exportFile(named name: String, moves: [Move], to url: URL) -> String {
         var bindings: [String: ActionConfig] = [:]
         var modules: [String: Bool] = [:]
         var parts: [String] = []
-        for row in combo.rows {
-            modules[row.module.rawValue] = true
-            if !parts.contains(row.part.rawValue) { parts.append(row.part.rawValue) }
-            for (key, c) in combo.tiles[row.rawValue] ?? [:] {
-                bindings[key] = c
+        for move in moves {
+            modules[move.row.module.rawValue] = true
+            if !parts.contains(move.row.part.rawValue) { parts.append(move.row.part.rawValue) }
+            for g in move.row.gestures {
+                let c = move.config(for: g)
+                guard c.kind != .macDefault else { continue }
+                bindings[g.key] = c
                 if let m = c.kind.module { modules[m.rawValue] = true }
             }
         }
-        let file = ProfileFile(name: combo.name, createdWith: Self.appVersion, created: Date(),
+        let file = ProfileFile(name: name, createdWith: Self.appVersion, created: Date(),
                                modules: modules, bindings: bindings, parts: parts)
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         e.dateEncodingStrategy = .iso8601
         do {
             try e.encode(file).write(to: url, options: .atomic)
-            return "Exported “\(combo.name)”."
+            return "Exported “\(name)”."
         } catch {
             return "Couldn’t export: \(error.localizedDescription)"
         }
+    }
+
+    func exportCombo(_ combo: ReadyCombo, to url: URL) -> String {
+        exportFile(named: combo.name, moves: MoveRow.allCases.compactMap { r in combo.moves[r].flatMap(findMove) }, to: url)
+    }
+
+    func exportTile(_ move: Move, to url: URL) -> String {
+        exportFile(named: move.name, moves: [move], to: url)
+    }
+
+    /// Once: the combos of earlier 0.3 builds become tiles plus a combo. The
+    /// tile ids keep the old move ids, so choices and hidden tiles stay.
+    func migrateUserCombos() {
+        guard !settings.userCombos.isEmpty else { return }
+        var s = settings
+        for old in s.userCombos {
+            var picks: [String: String] = [:]
+            for row in old.rows {
+                let tile = UserTile(id: "\(old.id).\(row.rawValue)", name: old.name, row: row.rawValue,
+                                    source: old.source == .mine ? .mine : .imported, date: old.date,
+                                    createdWith: old.createdWith, configs: old.tiles[row.rawValue] ?? [:])
+                if !s.myTiles.contains(where: { $0.id == tile.id }) { s.myTiles.append(tile) }
+                picks[row.rawValue] = tile.moveID
+            }
+            s.myCombos.append(SavedCombo(id: old.id, name: old.name, source: old.source == .mine ? .mine : .imported,
+                                         date: old.date, createdWith: old.createdWith, picks: picks))
+        }
+        s.userCombos = []
+        settings = s
+        Log.breadcrumb("Combos of earlier builds became tiles and combos")
     }
 
     /// Once: every module on, since there are no Modules switches any more
