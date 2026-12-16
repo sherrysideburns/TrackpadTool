@@ -153,6 +153,9 @@ final class VolumeHUD {
         @Published var open = false
         /// The level is changing: the handle swells into a see-through bubble.
         @Published var moving = false
+        /// How far the drop is pulled along by its movement: negative = to the
+        /// left, positive = to the right, 0 = round.
+        @Published var stretch: CGFloat = 0
     }
 
     private let model = Model()
@@ -171,7 +174,7 @@ final class VolumeHUD {
 
     func show(level: Float, muted: Bool) {
         if model.level != level {
-            if model.open { bubble() }
+            if model.open { bubble(delta: CGFloat(level - model.level)) }
             model.level = level
         }
         if model.muted != muted { model.muted = muted }
@@ -195,14 +198,21 @@ final class VolumeHUD {
 
     /// The handle turns into a bubble while the level moves, and settles
     /// back into a white handle a moment after it stops.
-    private func bubble() {
-        if !model.moving {
-            animate(.spring(response: 0.3, dampingFraction: 0.55)) { model.moving = true }
+    private func bubble(delta: CGFloat) {
+        // Faster changes pull the drop longer, like a raindrop running down glass.
+        let pull = max(-0.7, min(0.7, delta * 14))
+        animate(.spring(response: 0.22, dampingFraction: 0.6)) {
+            model.moving = true
+            model.stretch = pull
         }
         settleWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
-            self.animate(.spring(response: 0.35, dampingFraction: 0.7)) { self.model.moving = false }
+            // Stops with a little wobble, then settles round.
+            self.animate(.spring(response: 0.4, dampingFraction: 0.45)) {
+                self.model.moving = false
+                self.model.stretch = 0
+            }
         }
         settleWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
@@ -290,15 +300,15 @@ private struct VolumeHUDView: View {
                         Image(systemName: "speaker.fill")
                             .font(.system(size: 11, weight: .semibold))
                         GeometryReader { geo in
-                            let thumb: CGFloat = 30
+                            let thumb: CGFloat = 16
                             let x = (geo.size.width - thumb) * level
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color.white.opacity(0.25))
                                     .frame(height: 5)
                                 Capsule().fill(Color.white)
                                     .frame(width: x + thumb / 2, height: 5)
-                                VolumeThumb(moving: model.moving)
-                                    .frame(width: thumb, height: 20)
+                                VolumeThumb(moving: model.moving, stretch: model.stretch)
+                                    .frame(width: thumb, height: thumb)
                                     .offset(x: x)
                             }
                             .frame(height: geo.size.height)
@@ -323,14 +333,17 @@ private struct VolumeHUDView: View {
     }
 }
 
-/// The slider's handle: a white pill at rest; while the level moves it
-/// swells into a clear bubble of glass you can see the track through.
+/// The slider's handle: a small white dot at rest. While the level moves
+/// it swells into a clear drop of glass, stretched out behind it in the
+/// direction it travels like a raindrop, and wobbles round when it stops.
 private struct VolumeThumb: View {
     let moving: Bool
+    let stretch: CGFloat
 
     var body: some View {
+        let pull = abs(stretch)
         ZStack {
-            Capsule().fill(Color.white)
+            Circle().fill(Color.white)
                 .opacity(moving ? 0 : 1)
             if moving {
                 Capsule().fill(Color.white.opacity(0.001))
@@ -339,6 +352,9 @@ private struct VolumeThumb: View {
             }
         }
         .shadow(color: .black.opacity(moving ? 0 : 0.15), radius: 2, y: 1)
-        .scaleEffect(x: moving ? 1.5 : 1, y: moving ? 1.6 : 1)
+        // Bigger while moving; longer and a little thinner the faster it goes,
+        // with the front fixed so the drop trails behind.
+        .scaleEffect(x: (moving ? 1.4 : 1) * (1 + pull), y: (moving ? 1.4 : 1) * (1 - pull * 0.25),
+                     anchor: stretch > 0 ? .trailing : (stretch < 0 ? .leading : .center))
     }
 }
