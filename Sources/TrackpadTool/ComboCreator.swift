@@ -4,37 +4,39 @@ import UniformTypeIdentifiers
 
 // MARK: - Combo creator (Advanced)
 //
-// Tiles: every tile per row (ready-made, your own, imported), with ⓘ and an
-// eye to show or hide it on Combos; your own and imported ones can be
-// exported and deleted. You make a tile on the Combos page ("Save as tile").
-// Combos: a combo is a set of tiles, one per row. Make one with "New combo",
-// use it, export it, delete your own. Import… brings in a .tpt file as tiles
-// plus a combo.
+// Create: pick rows of your current setup and save them as a combo; each
+// row becomes a tile on Combos. Ready-made, My combos and Imported: every
+// tile with an eye to show or hide it on Combos; your own and imported
+// combos can be exported and deleted.
 
 enum CreatorTab: String, CaseIterable, Identifiable {
-    case tiles, combos
+    case create, ready, mine, imported
     var id: String { rawValue }
-    var title: String { self == .tiles ? "Tiles" : "Combos" }
+    var title: String {
+        switch self {
+        case .create: return "Create"
+        case .ready: return "Ready-made"
+        case .mine: return "My combos"
+        case .imported: return "Imported"
+        }
+    }
 }
 
 /// What the page shows; kept while you switch pages.
 final class ComboCreatorState: ObservableObject {
     static let shared = ComboCreatorState()
-    @Published var tab: CreatorTab = .tiles
+    @Published var tab: CreatorTab = .create
+    @Published var selection: Set<MoveRow> = []
+    @Published var name = ""
+    @Published var error: String?
     @Published var message: String?
     /// The tile whose ⓘ explanation is open.
     @Published var explained: String?
-    /// "New combo" is open.
-    @Published var making = false
-    @Published var newName = ""
-    /// Row → chosen tile's move id; missing = off.
-    @Published var newPicks: [MoveRow: String] = [:]
-    @Published var error: String?
 
     func importFile(_ url: URL) {
         if let m = SettingsStore.shared.importCombo(from: url) {
             message = m
-            if m.hasPrefix("Imported") { tab = .combos }
+            if m.hasPrefix("Imported") { tab = .imported }
         }
     }
 
@@ -53,7 +55,7 @@ struct ComboCreatorPane: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                PaneHeader(title: "Combo creator", subtitle: "Your tiles and combos. A combo is a set of tiles, one per row.")
+                PaneHeader(title: "Combo creator", subtitle: "Make combos of your own, and choose which tiles show on Combos.")
                 Button {
                     state.chooseAndImport()
                 } label: {
@@ -79,8 +81,10 @@ struct ComboCreatorPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     switch state.tab {
-                    case .tiles: tilesTab
-                    case .combos: CombosTab()
+                    case .create: CreateTab()
+                    case .ready: readyTab
+                    case .mine: userTab(.mine)
+                    case .imported: userTab(.imported)
                     }
                 }
                 .padding(.horizontal, 28)
@@ -88,198 +92,45 @@ struct ComboCreatorPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear {
-            store.moveOldComboFiles()
-            store.migrateUserCombos()
-        }
+        .onAppear { store.moveOldComboFiles() }
     }
 
-    // MARK: Tiles
+    // MARK: Ready-made
 
-    private var tilesTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("A tile is one row's setup. Make your own on the Combos page: change a row's gestures, then “Save as tile”.")
-                .font(.callout).foregroundStyle(.secondary)
-            ForEach(MoveRow.allCases) { row in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        GestureArt(row: row, muted: true).frame(width: 40, height: 26)
-                        Text(row.title).font(.system(size: 14, weight: .semibold))
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 10)],
-                              alignment: .leading, spacing: 10) {
-                        ForEach(store.allTiles(for: row)) { move in
-                            ManagedTile(move: move, tile: store.userTile(move.id))
-                        }
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
-            }
-        }
-    }
-}
-
-// MARK: - Combos tab
-
-private struct CombosTab: View {
-    @EnvironmentObject var store: SettingsStore
-    @ObservedObject private var state = ComboCreatorState.shared
-
-    var body: some View {
+    private var readyTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("A combo is a set of tiles, one per row. It shows in “Load a combo” and in the menu bar.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                if !state.making {
-                    Button {
-                        startNew()
-                    } label: {
-                        Label("New combo", systemImage: "plus")
-                    }
-                }
-            }
-            if state.making { editor }
-            ForEach(MoveCatalog.combos) { combo in
-                ComboCardView(combo: combo, label: "predefined", saved: nil)
-            }
-            ForEach(store.settings.myCombos) { combo in
-                ComboCardView(combo: combo.asReady,
-                              label: combo.source == .imported ? "imported" : nil, saved: combo)
-            }
-        }
-    }
-
-    /// Starts from what's set now: per row its current tile.
-    private func startNew() {
-        var picks: [MoveRow: String] = [:]
-        for row in MoveRow.allCases where store.comboRowIsOn(row) {
-            if let m = store.currentMove(row) { picks[row] = m.id }
-        }
-        state.newPicks = picks
-        state.newName = ""
-        state.error = nil
-        state.making = true
-    }
-
-    private var editor: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                TextField("Combo name, like My workday", text: $state.newName)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 260)
-                Button("Save combo") { save() }
-                    .keyboardShortcut(.defaultAction)
-                Button("Cancel") { state.making = false }
-            }
-            if let e = state.error {
-                Text(e).font(.caption).foregroundStyle(.red)
-            }
+            Text("Built in: show or hide them on Combos.")
+                .font(.callout).foregroundStyle(.secondary)
+            // Per gesture, in the same order as on Combos.
             ForEach(MoveRow.allCases) { row in
-                HStack(spacing: 10) {
-                    GestureArt(row: row, muted: true).frame(width: 34, height: 22)
-                    Text(row.title).frame(width: 150, alignment: .leading)
-                    Picker("", selection: Binding(
-                        get: { state.newPicks[row] ?? "" },
-                        set: { state.newPicks[row] = $0.isEmpty ? nil : $0 }
-                    )) {
-                        Text("Off").tag("")
-                        Divider()
-                        ForEach(store.allTiles(for: row)) { move in
-                            Text(move.name).tag(move.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 220)
-                }
-            }
-            if MoveRow.allCases.contains(where: { store.comboRowIsOn($0) && store.currentMove($0) == nil }) {
-                Text("Rows on “Custom” aren't tiles yet: save them with “Save as tile” on the Combos page to use them here.")
-                    .font(.caption).foregroundStyle(.secondary)
+                ComboCard(title: row.title, detail: nil, moves: MoveCatalog.moves(for: row), onExport: nil, onDelete: nil)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.5)))
     }
 
-    private func save() {
-        let name = state.newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { state.error = "Enter a name first."; return }
-        guard !state.newPicks.isEmpty else { state.error = "Pick a tile for at least one row."; return }
-        let combo = store.saveCombo(named: name, picks: state.newPicks)
-        state.making = false
-        state.message = "Saved combo “\(combo.name)”."
-    }
-}
+    // MARK: My combos, Imported
 
-/// A combo: its name, a chip per row with the tile it uses, and what you can do.
-private struct ComboCardView: View {
-    @EnvironmentObject var store: SettingsStore
-    @ObservedObject private var state = ComboCreatorState.shared
-    let combo: ReadyCombo
-    let label: String?
-    let saved: SavedCombo?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(combo.name).font(.system(size: 14, weight: .semibold))
-                if let l = label {
-                    Text(l).font(.caption2)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                }
-                Spacer()
-                Button("Use") { use() }
-                    .help("Load this combo now")
-                Button { export() } label: { Image(systemName: "square.and.arrow.up") }
-                    .help("Export to a .tpt file to share")
-                    .accessibilityLabel("Export")
-                if let s = saved {
-                    Button { delete(s) } label: { Image(systemName: "trash").foregroundStyle(.red) }
-                        .help("Delete this combo (its tiles stay)")
-                        .accessibilityLabel("Delete")
-                }
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 8)], alignment: .leading, spacing: 8) {
-                ForEach(MoveRow.allCases) { row in
-                    let move = combo.moves[row].flatMap(store.findMove)
-                    HStack(spacing: 6) {
-                        GestureArt(row: row, muted: move == nil).frame(width: 30, height: 20)
-                        Text(move?.name ?? "Off").font(.system(size: 12))
-                            .foregroundStyle(move == nil ? Color.secondary : Color.primary)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-                    .help(row.title)
-                }
-            }
+    @ViewBuilder
+    private func userTab(_ source: UserCombo.Source) -> some View {
+        let combos = store.settings.userCombos.filter { $0.source == source }
+        if combos.isEmpty {
+            Text(source == .mine ? "No combos yet. Make one on the Create tab."
+                                 : "Nothing imported yet. Use Import… or double-click a .tpt file.")
+                .font(.callout).foregroundStyle(.secondary)
+                .padding(.vertical, 20)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
-    }
-
-    private func use() {
-        let custom = store.customComboRows
-        if !custom.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Load “\(combo.name)”?"
-            alert.informativeText = "This replaces your changes in: \(custom.map { $0.title }.joined(separator: ", ")). Your own setups stay under Custom."
-            alert.addButton(withTitle: "Load")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        ForEach(combos) { combo in
+            ComboCard(title: combo.name,
+                      detail: (source == .mine ? "Saved " : "Imported ")
+                        + combo.date.formatted(date: .abbreviated, time: .omitted)
+                        + (source == .imported ? (combo.createdWith.map { " · made with TrackpadTool \($0)" } ?? "") : ""),
+                      moves: combo.moves,
+                      onExport: { export(combo) },
+                      onDelete: { delete(combo) })
         }
-        store.applyCombo(combo)
-        state.message = "Loaded “\(combo.name)”."
     }
 
-    private func export() {
+    private func export(_ combo: UserCombo) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.trackpadToolProfile]
         panel.nameFieldStringValue = "\(combo.name).tpt"
@@ -288,19 +139,17 @@ private struct ComboCardView: View {
         }
     }
 
-    private func delete(_ s: SavedCombo) {
+    private func delete(_ combo: UserCombo) {
         let alert = NSAlert()
-        alert.messageText = "Delete “\(s.name)”?"
-        alert.informativeText = "Its tiles stay. This can’t be undone."
+        alert.messageText = "Delete “\(combo.name)”?"
+        alert.informativeText = "Its tiles disappear from Combos. This can’t be undone."
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        store.deleteCombo(s)
+        store.deleteCombo(combo)
     }
 }
-
-// MARK: - Tab bar
 
 /// The tabs, with the one you're on clearly marked.
 private struct CreatorTabBar: View {
@@ -319,7 +168,7 @@ private struct CreatorTabBar: View {
                             .foregroundStyle(on ? Color.accentColor : Color.secondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(TopRoundedShape(radius: 8)
+                            .background(UnevenRoundedRectangleShape(radius: 8)
                                 .fill(on ? Color.accentColor.opacity(0.14) : Color.clear))
                             .overlay(alignment: .bottom) {
                                 Rectangle().fill(on ? Color.accentColor : Color.clear).frame(height: 3)
@@ -338,7 +187,7 @@ private struct CreatorTabBar: View {
 
 /// A rectangle with only its top corners rounded (macOS 13 has no
 /// UnevenRoundedRectangle).
-private struct TopRoundedShape: Shape {
+private struct UnevenRoundedRectangleShape: Shape {
     let radius: CGFloat
     func path(in rect: CGRect) -> Path {
         var p = Path()
@@ -353,89 +202,234 @@ private struct TopRoundedShape: Shape {
     }
 }
 
-// MARK: - Tile
+// MARK: - Create
 
-/// A tile with ⓘ (what it does) and an eye (shown on Combos or hidden); your
-/// own and imported tiles also export and delete.
+private struct CreateTab: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = ComboCreatorState.shared
+
+    var body: some View {
+        let count = state.selection.filter { store.comboRowIsOn($0) }.count
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "square.and.arrow.down.on.square")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.secondary)
+                TextField("Name, like My work setup", text: $state.name)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: state.name) { _ in state.error = nil }
+                Text("\(count) \(count == 1 ? "row" : "rows") selected")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize()
+                Button("Save combo") { save() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
+            Text(state.error ?? " ")
+                .font(.caption).foregroundStyle(.red)
+                .padding(.top, 4)
+                .padding(.bottom, 4)
+            ForEach(MoveRow.allCases) { row in
+                Divider()
+                CreateRow(row: row)
+            }
+        }
+    }
+
+    private func save() {
+        let name = state.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = MoveRow.allCases.filter { state.selection.contains($0) && store.comboRowIsOn($0) }
+        guard !name.isEmpty else { state.error = "Enter a name first."; return }
+        guard !rows.isEmpty else { state.error = "Select at least one row."; return }
+        guard let combo = store.saveCombo(named: name, rows: rows) else {
+            state.error = "These rows have nothing to save."
+            return
+        }
+        state.name = ""
+        state.selection = []
+        state.error = nil
+        state.message = "Saved “\(combo.name)”: its tiles are on the Combos page."
+        state.tab = .mine
+    }
+}
+
+/// One row: its gesture picture and your setup as a tile to select.
+private struct CreateRow: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = ComboCreatorState.shared
+    let row: MoveRow
+
+    var body: some View {
+        let on = store.comboRowIsOn(row)
+        let selected = on && state.selection.contains(row)
+        let current = store.currentMove(row)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(row.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? Color.primary : Color.secondary)
+            HStack(alignment: .center, spacing: 16) {
+                GestureArt(row: row, muted: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(width: 92, height: 66)
+                    .opacity(on ? 1 : 0.4)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.07)))
+                Button {
+                    guard on else { return }
+                    if selected { state.selection.remove(row) } else { state.selection.insert(row) }
+                    state.error = nil
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 4) {
+                            Text(on ? "Your setup" : "Off").font(.system(size: 13, weight: .semibold))
+                            if on, let m = current {
+                                Text("· \(m.name)").font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 20)
+                        }
+                        ForEach(on ? store.setupLines(row) : ["macOS as usual"], id: \.self) { line in
+                            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .padding(10)
+                    .frame(width: 210, alignment: .leading)
+                    .frame(minHeight: 66)
+                    .background(RoundedRectangle(cornerRadius: 10)
+                        .fill(selected ? Color.accentColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: selected ? 2 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if on {
+                            Image(systemName: selected ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 16))
+                                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                                .padding(8)
+                        }
+                    }
+                    .opacity(on ? 1 : 0.45)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(on ? "Select to save this row in the combo" : "Switch this row on on the Combos page to save it")
+                .accessibilityValue(selected ? "Selected" : "Not selected")
+                Spacer()
+            }
+        }
+        .padding(.vertical, 12)
+    }
+}
+
+// MARK: - Cards and tiles
+
+/// A combo: its name, its tiles with eyes, and what you can do with it.
+private struct ComboCard: View {
+    @EnvironmentObject var store: SettingsStore
+    let title: String
+    let detail: String?
+    let moves: [Move]
+    let onExport: (() -> Void)?
+    let onDelete: (() -> Void)?
+
+    var body: some View {
+        let ids = moves.map(\.id)
+        let allHidden = !ids.isEmpty && ids.allSatisfy(store.isHidden)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 14, weight: .semibold))
+                if let d = detail {
+                    Text(d).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    store.setHidden(ids, !allHidden)
+                } label: {
+                    Label(allHidden ? "Show all" : "Hide all", systemImage: allHidden ? "eye" : "eye.slash")
+                }
+                .help(allHidden ? "Show these tiles on Combos" : "Hide these tiles from Combos")
+                if let onExport = onExport {
+                    Button(action: onExport) { Image(systemName: "square.and.arrow.up") }
+                        .help("Export to a .tpt file to share")
+                        .accessibilityLabel("Export")
+                }
+                if let onDelete = onDelete {
+                    Button(action: onDelete) { Image(systemName: "trash").foregroundStyle(.red) }
+                        .help("Delete this combo")
+                        .accessibilityLabel("Delete")
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 140), spacing: 10)], alignment: .leading, spacing: 10) {
+                ForEach(moves) { move in
+                    ManagedTile(move: move)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
+    }
+}
+
+/// A tile with ⓘ (what it does) and an eye: open = shown on Combos,
+/// crossed out = hidden.
 private struct ManagedTile: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject private var state = ComboCreatorState.shared
     let move: Move
-    let tile: UserTile?
 
     var body: some View {
         let hidden = store.isHidden(move.id)
         let explaining = state.explained == move.id
-        HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(move.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                if let t = tile {
-                    Text(t.source == .imported ? "imported" : "yours")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 2)
-            Button {
-                state.explained = explaining ? nil : move.id
-            } label: {
-                Image(systemName: "info.circle").foregroundStyle(explaining ? Color.accentColor : Color.secondary)
-            }
-            .buttonStyle(.borderless)
-            .help("What this tile does")
-            .popover(isPresented: Binding(
-                get: { explaining },
-                set: { open in if !open && state.explained == move.id { state.explained = nil } }
-            ), arrowEdge: .bottom) {
-                MoveExplanation(row: move.row, move: move).environmentObject(store)
-            }
+        VStack(spacing: 3) {
+            GestureArt(row: move.row, muted: true)
+                .frame(height: 44)
+            Text(move.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            Text(move.row.title).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .opacity(hidden ? 0.4 : 1)
+        .padding(8)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor).opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(Color.primary.opacity(hidden ? 0.3 : 0.15), style: StrokeStyle(lineWidth: 1, dash: hidden ? [4, 3] : [])))
+        .overlay(alignment: .topTrailing) {
             Button {
                 store.setHidden([move.id], !hidden)
             } label: {
                 Image(systemName: hidden ? "eye.slash" : "eye")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(hidden ? Color.secondary : Color.accentColor)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(hidden ? Color.primary.opacity(0.08) : Color.accentColor.opacity(0.15)))
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .padding(4)
             .help(hidden ? "Hidden on Combos: click to show" : "Shown on Combos: click to hide")
             .accessibilityLabel(hidden ? "Show on Combos" : "Hide from Combos")
-            if let t = tile {
-                Button { export() } label: { Image(systemName: "square.and.arrow.up") }
-                    .buttonStyle(.borderless)
-                    .help("Export this tile")
-                    .accessibilityLabel("Export")
-                Button { delete(t) } label: { Image(systemName: "trash").foregroundStyle(.red) }
-                    .buttonStyle(.borderless)
-                    .help("Delete this tile")
-                    .accessibilityLabel("Delete")
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                if !explaining { state.explained = move.id }
+            } label: {
+                Image(systemName: "info")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(explaining ? Color.white : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(explaining ? Color.accentColor : Color.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .help("What this tile does")
+            .accessibilityLabel("What this tile does")
+            .popover(isPresented: Binding(
+                get: { explaining },
+                set: { open in if !open && state.explained == move.id { state.explained = nil } }
+            ), arrowEdge: .bottom) {
+                MoveExplanation(row: move.row, move: move)
+                    .environmentObject(store)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .opacity(hidden ? 0.55 : 1)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(nsColor: .windowBackgroundColor).opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 9)
-            .strokeBorder(Color.primary.opacity(hidden ? 0.3 : 0.15), style: StrokeStyle(lineWidth: 1, dash: hidden ? [4, 3] : [])))
-    }
-
-    private func export() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.trackpadToolProfile]
-        panel.nameFieldStringValue = "\(move.name).tpt"
-        if panel.runModal() == .OK, let url = panel.url {
-            state.message = store.exportTile(move, to: url)
-        }
-    }
-
-    private func delete(_ t: UserTile) {
-        let used = store.combos(using: t.moveID)
-        let alert = NSAlert()
-        alert.messageText = "Delete “\(t.name)”?"
-        alert.informativeText = used.isEmpty
-            ? "This can’t be undone."
-            : "It's used in \(used.joined(separator: ", ")); that row of those combos will be off. This can’t be undone."
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
-        alert.buttons.first?.hasDestructiveAction = true
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        store.deleteTile(t)
+        .help(move.summary)
     }
 }

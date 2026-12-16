@@ -356,31 +356,12 @@ struct GestureRow: View {
     let gesture: Gesture
     /// nil = editing "all apps".
     let app: String?
-    /// Compact, like the menu bar's list: a blue icon, the name and a small
-    /// action menu (on the Combos page).
-    var compact = false
 
     var body: some View {
         let stored = store.storedConfig(for: gesture, app: app)
         let global = store.globalConfig(for: gesture)
         let editable: ActionConfig? = app == nil ? global : stored
-        let shown = stored ?? global
         VStack(alignment: .leading, spacing: 8) {
-            if compact {
-                HStack(spacing: 8) {
-                    Image(systemName: gesture.symbol)
-                        .font(.system(size: 12))
-                        .foregroundStyle(shown.kind == .macDefault ? Color.secondary : Color.accentColor)
-                        .frame(width: 18)
-                    Text(gesture.title).font(.system(size: 12.5))
-                    Spacer(minLength: 6)
-                    ActionMenu(gesture: gesture,
-                               current: app != nil && stored == nil ? nil : shown.kind,
-                               inheritTitle: app == nil ? nil : "\(inheritName) (\(global.kind.title))",
-                               onSelect: select)
-                        .controlSize(.small)
-                }
-            } else {
             LabeledContent {
                 ActionMenu(gesture: gesture,
                            current: app != nil && stored == nil ? nil : (stored ?? global).kind,
@@ -396,7 +377,6 @@ struct GestureRow: View {
                 } icon: {
                     Image(systemName: gesture.symbol)
                 }
-            }
             }
 
             if editable?.kind == .keyboardShortcut {

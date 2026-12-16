@@ -305,7 +305,7 @@ struct GlassMenuView: View {
 
     /// The ready combo in use, with back and forward to load another.
     private var comboBar: some View {
-        let combos = store.allCombos
+        let combos = MoveCatalog.combos
         let index = store.currentComboIndex
         return HStack(spacing: 6) {
             Button { step(-1) } label: {
@@ -464,7 +464,7 @@ struct GlassMenuView: View {
     }
 
     private var comboTile: some View {
-        let combos = store.allCombos
+        let combos = MoveCatalog.combos
         let index = store.currentComboIndex
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -584,7 +584,7 @@ struct GlassMenuView: View {
     /// replace rows you changed by hand. Rows that go off slide in first;
     /// rows that come on slide out after; the name slides the way you step.
     private func step(_ delta: Int) {
-        let combos = store.allCombos
+        let combos = MoveCatalog.combos
         guard !combos.isEmpty else { return }
         let i = store.currentComboIndex ?? (delta > 0 ? -1 : 0)
         let combo = combos[(i + delta + combos.count) % combos.count]
@@ -768,7 +768,7 @@ extension View {
 extension SettingsStore {
     /// The ready combo the current setup matches, if any.
     var currentComboIndex: Int? {
-        allCombos.firstIndex { combo in
+        MoveCatalog.combos.firstIndex { combo in
             MoveRow.allCases.allSatisfy { row in
                 if let id = combo.moves[row] {
                     return comboRowIsOn(row) && currentMove(row)?.id == id

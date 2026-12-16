@@ -6,8 +6,6 @@ import UniformTypeIdentifiers
 final class CombosPageState: ObservableObject {
     static let shared = CombosPageState()
     @Published var explained: MoveRow?
-    /// Advanced mode: rows whose list of gestures is folded away.
-    @Published var collapsed: Set<MoveRow> = []
 }
 
 /// The main page: one row per kind of gesture, one tile (move) per row.
@@ -79,15 +77,9 @@ struct CombosPane: View {
                     HStack {
                         Text("Your combo").font(.system(size: 15, weight: .semibold))
                         Spacer()
-                        Menu("Load a combo") {
+                        Menu("Load a ready combo") {
                             ForEach(MoveCatalog.combos) { combo in
                                 Button(combo.name) { load(combo) }
-                            }
-                            if !store.settings.myCombos.isEmpty {
-                                Divider()
-                                ForEach(store.settings.myCombos) { combo in
-                                    Button(combo.name) { load(combo.asReady) }
-                                }
                             }
                         }
                         .fixedSize()
@@ -175,14 +167,10 @@ private struct ComboRowView: View {
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        // Advanced mode: Custom always first, your own setup.
-                        if advanced {
-                            customTile(selected: custom, on: on)
-                        }
                         ForEach(moves) { move in
                             tile(move: move, selected: chosen?.id == move.id, on: on)
                         }
-                        if custom && !advanced {
+                        if custom {
                             tile(move: nil, selected: true, on: on)
                         }
                     }
@@ -199,77 +187,12 @@ private struct ComboRowView: View {
             }
             // Advanced mode: every gesture of the row, set one by one (was the
             // Gestures page).
-            if advanced {
-                let open = !page.collapsed.contains(row)
-                HStack(spacing: 14) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            if open { page.collapsed.insert(row) } else { page.collapsed.remove(row) }
-                        }
-                    } label: {
-                        Label(open ? "Hide gestures" : "Show gestures",
-                              systemImage: open ? "chevron.down" : "chevron.right")
-                    }
-                    .buttonStyle(.borderless)
-                    if custom && app == nil {
-                        Button {
-                            saveAsTile()
-                        } label: {
-                            Label("Save as tile…", systemImage: "square.and.arrow.down")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Keep this setup as a tile of your own, with a name")
-                    }
-                }
-                .font(.caption)
-                .padding(.leading, 108)
-                if open {
-                    GestureList(gestures: row.gestures, app: app)
-                        .padding(.leading, 108)
-                }
+            if store.settings.advancedMode {
+                GestureList(gestures: row.gestures, app: app)
+                    .padding(.top, 4)
             }
         }
         .padding(.vertical, 12)
-    }
-
-    private var advanced: Bool { store.settings.advancedMode }
-
-    /// The Custom tile: your own setup. Chosen when the row matches no tile;
-    /// otherwise it brings your last own setup back, or opens the list.
-    @ViewBuilder
-    private func customTile(selected: Bool, on: Bool) -> some View {
-        if selected {
-            tile(move: nil, selected: true, on: on)
-        } else {
-            MoveTile(name: "Custom", summary: store.customSetup(row) == nil ? "set it below" : "your own setup",
-                     symbol: "slider.horizontal.3", selected: false, explaining: false,
-                     onTap: {
-                         page.explained = nil
-                         if store.customSetup(row) != nil {
-                             store.applyCustom(row)
-                         } else {
-                             withAnimation(.easeInOut(duration: 0.2)) { _ = page.collapsed.remove(row) }
-                         }
-                     },
-                     onInfo: {})
-                .opacity(store.customSetup(row) == nil ? 0.6 : 1)
-        }
-    }
-
-    /// Asks for a name and saves the row's setup as a tile of your own.
-    private func saveAsTile() {
-        let alert = NSAlert()
-        alert.messageText = "Save as tile"
-        alert.informativeText = "The tile shows up in \(row.title.lowercased()) and in Combo creator › Tiles."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "Name, like Office swipes"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.saveTile(row, named: name.isEmpty ? "My \(row.title.lowercased())" : name)
     }
 
     private func tile(move: Move?, selected: Bool, on: Bool) -> some View {
@@ -441,9 +364,9 @@ struct GestureList: View {
         VStack(spacing: 0) {
             ForEach(Array(gestures.enumerated()), id: \.element.id) { index, gesture in
                 if index > 0 { Divider() }
-                GestureRow(gesture: gesture, app: app, compact: true)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                GestureRow(gesture: gesture, app: app)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             }
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
