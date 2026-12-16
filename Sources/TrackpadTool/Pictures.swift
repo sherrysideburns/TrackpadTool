@@ -89,103 +89,198 @@ struct GestureArt: View {
         .accessibilityLabel(label)
     }
 
+    // Style "fingertips" (B4): the fingers as upright fingertip capsules,
+    // seen from above, with no trackpad around them; small chevrons for the
+    // directions of a swipe; ripples under the fingers for a click or a
+    // press; a soft frame only where the trackpad's edges or corners matter.
+    // Drawn bold so it still reads at 20 pt.
+
     private func paint(_ ctx: inout GraphicsContext, accent: Color) {
-        let frame = Color.secondary.opacity(0.6)
-        let fingerFill = accent.opacity(0.55)
-        ctx.stroke(Path(roundedRect: CGRect(x: 20, y: 10, width: 160, height: 104), cornerRadius: 12),
-                   with: .color(frame), lineWidth: 3)
-        let pts = Self.fingerPoints(fingers)
+        let faint = accent.opacity(0.35)
         switch mark {
         case .swipe(let dirs):
-            Self.dots(&ctx, pts, fingerFill)
-            let minX = pts.map(\.x).min() ?? 100, maxX = pts.map(\.x).max() ?? 100
+            let t = Self.tips(fingers)
+            Self.drawTips(&ctx, t, accent)
+            let single = dirs.count == 1
             for d in dirs {
-                switch d {
-                case .up: Self.arrow(&ctx, CGPoint(x: 100, y: 46), CGPoint(x: 100, y: 20), accent)
-                case .down: Self.arrow(&ctx, CGPoint(x: 100, y: 78), CGPoint(x: 100, y: 104), accent)
-                case .left: Self.arrow(&ctx, CGPoint(x: minX - 13, y: 62), CGPoint(x: 34, y: 62), accent)
-                case .right: Self.arrow(&ctx, CGPoint(x: maxX + 13, y: 62), CGPoint(x: 166, y: 62), accent)
+                let p = Self.chevronPoint(d, t)
+                Self.chevron(&ctx, p, d, accent)
+                if single {
+                    // One direction: a second chevron behind it, so it points harder.
+                    Self.chevron(&ctx, Self.step(p, d, by: -16), d, accent.opacity(0.45))
                 }
             }
         case .click:
-            Self.dots(&ctx, pts, fingerFill)
-            let rx: CGFloat = fingers >= 4 ? 38 : 31
-            ctx.stroke(Path(ellipseIn: CGRect(x: 100 - rx, y: 38, width: rx * 2, height: 48)),
-                       with: .color(accent), style: StrokeStyle(lineWidth: 3, dash: [5, 5]))
+            let t = Self.tips(fingers, cy: 54)
+            Self.drawTips(&ctx, t, accent)
+            Self.ripples(&ctx, from: t.left, to: t.right, accent)
         case .tipTap(let side):
-            // One finger rests, the other taps beside it.
-            Self.dots(&ctx, [CGPoint(x: 100, y: 62)], Color.secondary.opacity(0.5))
-            let x: CGFloat = side == .left ? 72 : 128
-            Self.dots(&ctx, [CGPoint(x: x, y: 62)], accent)
-            ctx.stroke(Path(ellipseIn: CGRect(x: x - 14, y: 48, width: 28, height: 28)),
-                       with: .color(accent), style: StrokeStyle(lineWidth: 2.5, dash: [4, 4]))
+            // One finger rests (faint), the other taps beside it with a ripple.
+            let rest = CGPoint(x: side == .left ? 116 : 84, y: 54)
+            let tap = CGPoint(x: side == .left ? 76 : 124, y: 54)
+            Self.tip(&ctx, rest, w: 18, h: 44, faint)
+            Self.tip(&ctx, tap, w: 18, h: 44, accent)
+            Self.ripples(&ctx, from: tap.x - 2, to: tap.x + 2, accent)
         case .edge(let side):
-            // Two fingers come in from the edge.
+            Self.frame(&ctx, faint)
+            Self.edgeBar(&ctx, side, accent)
             switch side {
             case .left:
-                Self.dots(&ctx, [CGPoint(x: 36, y: 55), CGPoint(x: 36, y: 69)], fingerFill)
-                Self.arrow(&ctx, CGPoint(x: 48, y: 62), CGPoint(x: 96, y: 62), accent)
+                Self.tip(&ctx, CGPoint(x: 44, y: 46), w: 16, h: 36, accent)
+                Self.tip(&ctx, CGPoint(x: 44, y: 82), w: 16, h: 36, accent)
+                Self.chevron(&ctx, CGPoint(x: 84, y: 62), .right, accent)
+                Self.chevron(&ctx, CGPoint(x: 104, y: 62), .right, accent.opacity(0.45))
             case .right:
-                Self.dots(&ctx, [CGPoint(x: 164, y: 55), CGPoint(x: 164, y: 69)], fingerFill)
-                Self.arrow(&ctx, CGPoint(x: 152, y: 62), CGPoint(x: 104, y: 62), accent)
+                Self.tip(&ctx, CGPoint(x: 156, y: 46), w: 16, h: 36, accent)
+                Self.tip(&ctx, CGPoint(x: 156, y: 82), w: 16, h: 36, accent)
+                Self.chevron(&ctx, CGPoint(x: 116, y: 62), .left, accent)
+                Self.chevron(&ctx, CGPoint(x: 96, y: 62), .left, accent.opacity(0.45))
             case .up:
-                Self.dots(&ctx, [CGPoint(x: 93, y: 23), CGPoint(x: 107, y: 23)], fingerFill)
-                Self.arrow(&ctx, CGPoint(x: 100, y: 34), CGPoint(x: 100, y: 74), accent)
+                Self.tip(&ctx, CGPoint(x: 86, y: 34), w: 16, h: 34, accent)
+                Self.tip(&ctx, CGPoint(x: 114, y: 34), w: 16, h: 34, accent)
+                Self.chevron(&ctx, CGPoint(x: 100, y: 76), .down, accent)
+                Self.chevron(&ctx, CGPoint(x: 100, y: 94), .down, accent.opacity(0.45))
             case .down:
-                Self.dots(&ctx, [CGPoint(x: 93, y: 101), CGPoint(x: 107, y: 101)], fingerFill)
-                Self.arrow(&ctx, CGPoint(x: 100, y: 90), CGPoint(x: 100, y: 50), accent)
+                Self.tip(&ctx, CGPoint(x: 86, y: 90), w: 16, h: 34, accent)
+                Self.tip(&ctx, CGPoint(x: 114, y: 90), w: 16, h: 34, accent)
+                Self.chevron(&ctx, CGPoint(x: 100, y: 48), .up, accent)
+                Self.chevron(&ctx, CGPoint(x: 100, y: 30), .up, accent.opacity(0.45))
             }
         case .corners(let marked):
+            Self.frame(&ctx, faint)
             for c in Corner.allCases {
-                let r = Self.cornerRect(c)
-                let on = marked.contains(c)
-                ctx.fill(Path(roundedRect: r, cornerRadius: 6), with: .color(on ? accent.opacity(0.75) : Color.secondary.opacity(0.12)))
-                if !on {
-                    ctx.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(Color.secondary.opacity(0.35)), lineWidth: 1)
-                }
+                Self.tip(&ctx, Self.cornerPoint(c), w: 18, h: 34,
+                         marked.contains(c) ? accent : accent.opacity(0.18))
             }
         case .force(let corner):
             if let c = corner {
-                let r = Self.cornerRect(c)
-                ctx.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(Color.secondary.opacity(0.35)), lineWidth: 1)
-                Self.pressure(&ctx, CGPoint(x: r.midX, y: r.midY), accent, scale: 0.7)
+                Self.frame(&ctx, faint)
+                let p = Self.cornerPoint(c)
+                let tipP = CGPoint(x: p.x, y: p.y - (c == .bottomLeft || c == .bottomRight ? 10 : 0))
+                Self.tip(&ctx, tipP, w: 18, h: 30, accent)
+                // A short ripple under the corner finger, pointing into the pad.
+                let below = c == .bottomLeft || c == .bottomRight ? tipP.y + 22 : tipP.y + 24
+                var r = Path()
+                r.move(to: CGPoint(x: tipP.x - 16, y: below))
+                r.addQuadCurve(to: CGPoint(x: tipP.x + 16, y: below), control: CGPoint(x: tipP.x, y: below + 10))
+                ctx.stroke(r, with: .color(accent), style: StrokeStyle(lineWidth: 7, lineCap: .round))
             } else {
-                Self.pressure(&ctx, CGPoint(x: 100, y: 62), accent, scale: 1)
+                // One finger pressing hard: three ripples.
+                Self.tip(&ctx, CGPoint(x: 100, y: 44), w: 24, h: 52, accent)
+                for (k, o) in [CGFloat(1), 0.6, 0.3].enumerated() {
+                    let y = 84 + CGFloat(k) * 14
+                    let half = 24 + CGFloat(k) * 16
+                    var r = Path()
+                    r.move(to: CGPoint(x: 100 - half, y: y))
+                    r.addQuadCurve(to: CGPoint(x: 100 + half, y: y), control: CGPoint(x: 100, y: y + 14))
+                    ctx.stroke(r, with: .color(accent.opacity(o)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                }
             }
         }
     }
 
-    private static func fingerPoints(_ n: Int) -> [CGPoint] {
-        switch n {
-        case 4: return [CGPoint(x: 82, y: 66), CGPoint(x: 94, y: 59), CGPoint(x: 106, y: 59), CGPoint(x: 118, y: 66)]
-        case 3: return [CGPoint(x: 88, y: 64), CGPoint(x: 100, y: 58), CGPoint(x: 112, y: 64)]
-        case 2: return [CGPoint(x: 93, y: 62), CGPoint(x: 107, y: 62)]
-        default: return [CGPoint(x: 100, y: 62)]
+    /// Where the fingertips sit: centres, plus the outer x positions.
+    private struct Tips {
+        var centers: [CGPoint]
+        var w: CGFloat
+        var h: CGFloat
+        var left: CGFloat { centers.first?.x ?? 100 }
+        var right: CGFloat { centers.last?.x ?? 100 }
+    }
+
+    /// The fingers in a slight arc, like a hand: outer fingers a little lower.
+    private static func tips(_ n: Int, cy: CGFloat = 62) -> Tips {
+        let n = max(1, n)
+        let w: CGFloat = n >= 4 ? 13 : (n == 3 ? 16 : (n == 2 ? 18 : 22))
+        let gap: CGFloat = n >= 4 ? 26 : (n == 3 ? 30 : 32)
+        let arc: CGFloat = n >= 3 ? 12 : 0
+        let x0 = 100 - gap * CGFloat(n - 1) / 2
+        let centers = (0..<n).map { i -> CGPoint in
+            let outer = i == 0 || i == n - 1
+            return CGPoint(x: x0 + CGFloat(i) * gap, y: cy + (outer ? arc / 2 : -arc / 2))
+        }
+        return Tips(centers: centers, w: w, h: 44)
+    }
+
+    private static func drawTips(_ ctx: inout GraphicsContext, _ t: Tips, _ color: Color) {
+        for c in t.centers { tip(&ctx, c, w: t.w, h: t.h, color) }
+    }
+
+    private static func tip(_ ctx: inout GraphicsContext, _ c: CGPoint, w: CGFloat, h: CGFloat, _ color: Color) {
+        ctx.fill(Path(roundedRect: CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h), cornerRadius: w / 2),
+                 with: .color(color))
+    }
+
+    private static func chevronPoint(_ d: Dir, _ t: Tips) -> CGPoint {
+        switch d {
+        case .up: return CGPoint(x: 100, y: 8)
+        case .down: return CGPoint(x: 100, y: 116)
+        case .left: return CGPoint(x: t.left - 32, y: 62)
+        case .right: return CGPoint(x: t.right + 32, y: 62)
         }
     }
 
-    private static func cornerRect(_ c: Corner) -> CGRect {
+    private static func step(_ p: CGPoint, _ d: Dir, by k: CGFloat) -> CGPoint {
+        switch d {
+        case .up: return CGPoint(x: p.x, y: p.y - k)
+        case .down: return CGPoint(x: p.x, y: p.y + k)
+        case .left: return CGPoint(x: p.x - k, y: p.y)
+        case .right: return CGPoint(x: p.x + k, y: p.y)
+        }
+    }
+
+    /// A small chevron whose point is at `p`, pointing in direction `d`.
+    private static func chevron(_ ctx: inout GraphicsContext, _ p: CGPoint, _ d: Dir, _ color: Color,
+                                size s: CGFloat = 12) {
+        let (a, b): (CGPoint, CGPoint)
+        switch d {
+        case .up: (a, b) = (CGPoint(x: p.x - s, y: p.y + s), CGPoint(x: p.x + s, y: p.y + s))
+        case .down: (a, b) = (CGPoint(x: p.x - s, y: p.y - s), CGPoint(x: p.x + s, y: p.y - s))
+        case .left: (a, b) = (CGPoint(x: p.x + s, y: p.y - s), CGPoint(x: p.x + s, y: p.y + s))
+        case .right: (a, b) = (CGPoint(x: p.x - s, y: p.y - s), CGPoint(x: p.x - s, y: p.y + s))
+        }
+        var path = Path()
+        path.move(to: a)
+        path.addLine(to: p)
+        path.addLine(to: b)
+        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+    }
+
+    /// Two ripples under the fingers: pressing down.
+    private static func ripples(_ ctx: inout GraphicsContext, from left: CGFloat, to right: CGFloat, _ color: Color) {
+        var r1 = Path()
+        r1.move(to: CGPoint(x: left - 16, y: 92))
+        r1.addQuadCurve(to: CGPoint(x: right + 16, y: 92), control: CGPoint(x: (left + right) / 2, y: 108))
+        ctx.stroke(r1, with: .color(color), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+        var r2 = Path()
+        r2.move(to: CGPoint(x: left - 30, y: 108))
+        r2.addQuadCurve(to: CGPoint(x: right + 30, y: 108), control: CGPoint(x: (left + right) / 2, y: 128))
+        ctx.stroke(r2, with: .color(color.opacity(0.5)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+    }
+
+    /// A soft outline of the trackpad, only where its edges matter.
+    private static func frame(_ ctx: inout GraphicsContext, _ color: Color) {
+        ctx.stroke(Path(roundedRect: CGRect(x: 14, y: 4, width: 172, height: 116), cornerRadius: 24),
+                   with: .color(color), lineWidth: 7)
+    }
+
+    private static func edgeBar(_ ctx: inout GraphicsContext, _ side: Dir, _ color: Color) {
+        var p = Path()
+        switch side {
+        case .left: p.move(to: CGPoint(x: 14, y: 30)); p.addLine(to: CGPoint(x: 14, y: 94))
+        case .right: p.move(to: CGPoint(x: 186, y: 30)); p.addLine(to: CGPoint(x: 186, y: 94))
+        case .up: p.move(to: CGPoint(x: 50, y: 4)); p.addLine(to: CGPoint(x: 150, y: 4))
+        case .down: p.move(to: CGPoint(x: 50, y: 120)); p.addLine(to: CGPoint(x: 150, y: 120))
+        }
+        ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+    }
+
+    private static func cornerPoint(_ c: Corner) -> CGPoint {
         switch c {
-        case .topLeft: return CGRect(x: 24, y: 14, width: 36, height: 27)
-        case .topRight: return CGRect(x: 140, y: 14, width: 36, height: 27)
-        case .bottomLeft: return CGRect(x: 24, y: 83, width: 36, height: 27)
-        case .bottomRight: return CGRect(x: 140, y: 83, width: 36, height: 27)
-        }
-    }
-
-    private static func dots(_ ctx: inout GraphicsContext, _ pts: [CGPoint], _ color: Color) {
-        for p in pts {
-            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 6.5, y: p.y - 6.5, width: 13, height: 13)), with: .color(color))
-        }
-    }
-
-    /// A finger pressing down hard: a dot with rings around it.
-    private static func pressure(_ ctx: inout GraphicsContext, _ p: CGPoint, _ color: Color, scale: CGFloat) {
-        dots(&ctx, [p], color)
-        for (i, r) in [CGFloat(14), 22].enumerated() {
-            let rr = r * scale
-            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2)),
-                       with: .color(color.opacity(i == 0 ? 0.7 : 0.4)), lineWidth: 2.5)
+        case .topLeft: return CGPoint(x: 38, y: 26)
+        case .topRight: return CGPoint(x: 162, y: 26)
+        case .bottomLeft: return CGPoint(x: 38, y: 98)
+        case .bottomRight: return CGPoint(x: 162, y: 98)
         }
     }
 
