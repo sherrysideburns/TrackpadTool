@@ -31,6 +31,10 @@ final class GlassMenuState: ObservableObject {
     @Published var budding: Set<MoveRow> = []
     /// Rows whose button and tiles are melted together, during the split.
     @Published var melted: Set<MoveRow> = []
+    /// The row whose button dips in, just before the drop comes out.
+    @Published var pressing: MoveRow?
+    /// Rows whose tiles' text is hidden while the glass moves.
+    @Published var quiet: Set<MoveRow> = []
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -712,7 +716,7 @@ private struct GlassComboRow: View {
                         .blur(radius: 8)
                         .opacity(flashing ? 0.95 : 0)
                         .allowsHitTesting(false))
-                    .scaleEffect(flashing ? 1.06 : 1)
+                    .scaleEffect(state.pressing == row ? 0.92 : (flashing ? 1.04 : 1))
                     .opacity(contentShown ? (on ? 1 : 0.6) : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
@@ -750,10 +754,11 @@ private struct GlassComboRow: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .frame(width: bud ? Self.button * 0.6 : listWidth - Self.button - gap,
-                       height: bud ? Self.height * 0.6 : Self.height, alignment: .leading)
+                // The drop: small and round at first, then stretched into the row.
+                .frame(width: bud ? Self.button * 0.5 : listWidth - Self.button - gap,
+                       height: bud ? Self.height * 0.5 : Self.height, alignment: .leading)
                 .clipped()
-                .opacity(contentShown && !bud ? 1 : 0)
+                .opacity(contentShown && !bud && !state.quiet.contains(row) ? 1 : 0)
                 .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 // Pulled out of the picture: it melts from its neighbour.
                 .glassEntrance(materialize: false)
@@ -765,47 +770,61 @@ private struct GlassComboRow: View {
     }
 
     // MARK: The droplet split
+    //
+    // Animation principles: anticipation (the button dips in first), slow in
+    // and slow out (soft springs), overlapping action (each stage starts
+    // before the last one ends), squash and stretch (a small round drop that
+    // stretches into the row), follow-through (a little overshoot as the join
+    // thins and lets go) and secondary action (the text arrives last).
 
-    /// Switching on: a drop grows out of the button while still joined to
-    /// it, stretches into the row of tiles, then the join snaps and they
-    /// stand apart.
+    private func later(_ seconds: Double, _ animation: Animation?, _ change: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            GlassMenuController.shared.animate(animation ?? .linear(duration: 0), change)
+        }
+    }
+
+    /// Switching on: a drop swells out of the button while still joined to
+    /// it, stretches into the row of tiles, and the join slowly thins and
+    /// lets go.
     private func splitOut() {
         let c = GlassMenuController.shared
-        state.melted.insert(row)
-        state.budding.insert(row)
-        c.animate(GlassMotion.open) { store.setComboRow(row, on: true) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            c.animate(.spring(response: 0.45, dampingFraction: 0.72)) { _ = state.budding.remove(row) }
+        state.quiet.insert(row)
+        c.animate(.spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
+        later(0.09, .spring(response: 0.42, dampingFraction: 0.55)) { state.pressing = nil }
+        later(0.09, .spring(response: 0.38, dampingFraction: 0.8)) {
+            state.melted.insert(row)
+            state.budding.insert(row)
+            store.setComboRow(row, on: true)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) {
-            c.animate(.spring(response: 0.3, dampingFraction: 0.8)) { _ = state.melted.remove(row) }
-        }
+        later(0.17, .spring(response: 0.55, dampingFraction: 0.78)) { _ = state.budding.remove(row) }
+        later(0.42, .easeOut(duration: 0.28)) { _ = state.quiet.remove(row) }
+        later(0.48, .spring(response: 0.55, dampingFraction: 0.7)) { _ = state.melted.remove(row) }
     }
 
-    /// Switching off: the tiles join the button, shrink into a drop, and
-    /// are swallowed by it.
+    /// Switching off: the text goes first, the tiles flow back against the
+    /// button, shrink into a drop and are swallowed; the button settles.
     private func meltIn() {
         let c = GlassMenuController.shared
-        c.animate(.spring(response: 0.25, dampingFraction: 0.85)) { _ = state.melted.insert(row) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            c.animate(GlassMotion.close) { _ = state.budding.insert(row) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            c.animate(GlassMotion.close) { store.setComboRow(row, on: false) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        c.animate(.easeIn(duration: 0.12)) { _ = state.quiet.insert(row) }
+        c.animate(.spring(response: 0.16, dampingFraction: 0.9)) { state.pressing = row }
+        later(0.1, .spring(response: 0.42, dampingFraction: 0.6)) { state.pressing = nil }
+        later(0.08, .spring(response: 0.4, dampingFraction: 0.9)) { _ = state.melted.insert(row) }
+        later(0.18, .spring(response: 0.42, dampingFraction: 0.88)) { _ = state.budding.insert(row) }
+        later(0.42, .spring(response: 0.32, dampingFraction: 0.9)) { store.setComboRow(row, on: false) }
+        later(0.8, nil) {
             state.budding.remove(row)
             state.melted.remove(row)
+            state.quiet.remove(row)
         }
     }
 
-    /// A quick flash of white light on the button, then it fades.
+    /// A soft flash of white light on the button, then it fades.
     private func flash() {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(still ? nil : .easeOut(duration: 0.08)) { state.flashing = row }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+        withAnimation(still ? nil : .easeOut(duration: 0.12)) { state.flashing = row }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
             guard state.flashing == row else { return }
-            withAnimation(still ? nil : .easeOut(duration: 0.45)) { state.flashing = nil }
+            withAnimation(still ? nil : .easeInOut(duration: 0.55)) { state.flashing = nil }
         }
     }
 
