@@ -102,8 +102,7 @@ final class GlassMenuController {
     /// Room for the grid, the grown row panel and the glass shadow; in
     /// Advanced mode for the list of every gesture.
     static func size(advanced: Bool) -> NSSize {
-        advanced ? NSSize(width: 370 + glassMargin * 2, height: 640)
-                 : NSSize(width: listWidth + glassMargin * 2, height: 740)
+        NSSize(width: listWidth + glassMargin * 2, height: 740)
     }
 
     private var window: GlassMenuWindow?
@@ -250,12 +249,9 @@ struct GlassMenuView: View {
             GlassGroup(spacing: gap) {
                 if state.isShown {
                     VStack(spacing: gap) {
-                        if state.advanced {
-                            advancedPanel
-                        } else {
-                            if !status.accessibilityTrusted { permissionNotice }
-                            tilesOrPanel
-                        }
+                        // Advanced mode uses the same glass rows.
+                        if !status.accessibilityTrusted { permissionNotice }
+                        tilesOrPanel
                     }
                 }
             }

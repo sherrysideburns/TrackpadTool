@@ -160,24 +160,37 @@ private struct ComboRowView: View {
             Text(row.title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(on ? Color.primary : Color.secondary)
-            HStack(alignment: .center, spacing: 16) {
-                RowSwitch(row: row, on: on) { value in
-                    if !value && page.explained == row { page.explained = nil }
-                    store.setComboRow(row, on: value)
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+            if store.settings.advancedMode {
+                // Advanced mode: switch, the tiles in a column, and every
+                // gesture of the row to the right of them (was the Gestures page).
+                HStack(alignment: .top, spacing: 16) {
+                    rowSwitch(on: on)
+                    VStack(spacing: 8) {
                         // Changed by hand: a Custom tile, first and chosen.
-                        if custom {
-                            tile(move: nil, selected: true, on: on)
-                        }
+                        if custom { tile(move: nil, selected: true, on: on) }
                         ForEach(moves) { move in
                             tile(move: move, selected: chosen?.id == move.id, on: on)
                         }
                     }
                     .padding(.vertical, 2)
+                    .opacity(on ? 1 : 0.45)
+                    GestureList(gestures: row.gestures, app: app)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .opacity(on ? 1 : 0.45)
+            } else {
+                HStack(alignment: .center, spacing: 16) {
+                    rowSwitch(on: on)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            if custom { tile(move: nil, selected: true, on: on) }
+                            ForEach(moves) { move in
+                                tile(move: move, selected: chosen?.id == move.id, on: on)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .opacity(on ? 1 : 0.45)
+                }
             }
             if let note = store.overrideNote(row) {
                 Text(note).font(.caption).foregroundStyle(.secondary)
@@ -186,16 +199,15 @@ private struct ComboRowView: View {
                 Label("Some of these actions are switched off. Choose the tile again to switch them on.", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
             }
-            // Advanced mode: every gesture of the row, set one by one (was the
-            // Gestures page).
-            if store.settings.advancedMode {
-                // Under the tiles, lined up with them.
-                GestureList(gestures: row.gestures, app: app)
-                    .padding(.leading, 108)
-                    .padding(.top, 2)
-            }
         }
         .padding(.vertical, 12)
+    }
+
+    private func rowSwitch(on: Bool) -> some View {
+        RowSwitch(row: row, on: on) { value in
+            if !value && page.explained == row { page.explained = nil }
+            store.setComboRow(row, on: value)
+        }
     }
 
     private func tile(move: Move?, selected: Bool, on: Bool) -> some View {
