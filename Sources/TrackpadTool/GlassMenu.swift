@@ -26,6 +26,11 @@ final class GlassMenuState: ObservableObject {
     @Published var advanced = false
     /// The row whose button flashes white because it was just switched.
     @Published var flashing: MoveRow?
+    /// Rows whose tiles are still a small drop at the button (growing out
+    /// or shrinking back in).
+    @Published var budding: Set<MoveRow> = []
+    /// Rows whose button and tiles are melted together, during the split.
+    @Published var melted: Set<MoveRow> = []
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -683,13 +688,14 @@ private struct GlassComboRow: View {
         let current = store.currentMove(row)
         let chosen = store.comboRowIsOn(row) ? current : store.rememberedMove(row)
         let moves = store.visibleTiles(for: row, keeping: chosen?.id)
+        let bud = state.budding.contains(row)
+        // Melted: the container pulls shapes this far apart together, so the
+        // drop and the button look like one piece of glass.
+        GlassGroup(spacing: state.melted.contains(row) ? 44 : gap) {
         HStack(spacing: gap) {
             Button {
-                let turnOn = !store.comboRowIsOn(row)
                 flash()
-                GlassMenuController.shared.animate(turnOn ? GlassMotion.open : GlassMotion.close) {
-                    store.setComboRow(row, on: turnOn)
-                }
+                if store.comboRowIsOn(row) { meltIn() } else { splitOut() }
             } label: {
                 let flashing = state.flashing == row
                 GestureArt(row: row, muted: !on)
@@ -744,15 +750,53 @@ private struct GlassComboRow: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .frame(width: listWidth - Self.button - gap, height: Self.height, alignment: .leading)
-                .opacity(contentShown ? 1 : 0)
+                .frame(width: bud ? Self.button * 0.6 : listWidth - Self.button - gap,
+                       height: bud ? Self.height * 0.6 : Self.height, alignment: .leading)
+                .clipped()
+                .opacity(contentShown && !bud ? 1 : 0)
                 .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 // Pulled out of the picture: it melts from its neighbour.
                 .glassEntrance(materialize: false)
                 .glassMorph("tiles.\(row.rawValue)", in: glass)
             }
         }
-        .frame(width: listWidth, alignment: .leading)
+        .frame(width: listWidth, height: Self.height, alignment: .leading)
+        }
+    }
+
+    // MARK: The droplet split
+
+    /// Switching on: a drop grows out of the button while still joined to
+    /// it, stretches into the row of tiles, then the join snaps and they
+    /// stand apart.
+    private func splitOut() {
+        let c = GlassMenuController.shared
+        state.melted.insert(row)
+        state.budding.insert(row)
+        c.animate(GlassMotion.open) { store.setComboRow(row, on: true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            c.animate(.spring(response: 0.45, dampingFraction: 0.72)) { _ = state.budding.remove(row) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) {
+            c.animate(.spring(response: 0.3, dampingFraction: 0.8)) { _ = state.melted.remove(row) }
+        }
+    }
+
+    /// Switching off: the tiles join the button, shrink into a drop, and
+    /// are swallowed by it.
+    private func meltIn() {
+        let c = GlassMenuController.shared
+        c.animate(.spring(response: 0.25, dampingFraction: 0.85)) { _ = state.melted.insert(row) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            c.animate(GlassMotion.close) { _ = state.budding.insert(row) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            c.animate(GlassMotion.close) { store.setComboRow(row, on: false) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            state.budding.remove(row)
+            state.melted.remove(row)
+        }
     }
 
     /// A quick flash of white light on the button, then it fades.
