@@ -359,7 +359,7 @@ struct GlassMenuView: View {
         .padding(.horizontal, 16)
         .frame(width: full, height: 44)
         .opacity(state.contentShown ? 1 : 0)
-        .glassSurface(.clear, tint: .orange, dimming: 0.2, in: Capsule())
+        .glassSurface(.regular, tint: .orange, in: Capsule())
         .glassEntrance(materialize: true)
         .glassMorph("permission", in: glass)
     }
@@ -537,10 +537,11 @@ private struct GlassRowPanel: View {
 }
 
 extension View {
-    /// The menu's glass: clear glass with a light dimming beneath, so more of
-    /// the desktop shows through than with regular glass.
+    /// The menu's glass: regular (frosted) glass, like Control Center. It
+    /// blurs what's behind it, so the text on it stays readable; clear glass
+    /// left the background sharp and noisy.
     func menuGlass<S: InsettableShape>(interactive: Bool = false, in shape: S) -> some View {
-        glassSurface(.clear, interactive: interactive, dimming: 0.2, in: shape)
+        glassSurface(.regular, interactive: interactive, in: shape)
     }
 }
 
