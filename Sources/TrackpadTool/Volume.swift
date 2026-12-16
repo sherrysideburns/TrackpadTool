@@ -151,6 +151,8 @@ final class VolumeHUD {
         @Published var isShown = false
         /// The bar has split off the button.
         @Published var open = false
+        /// The level is changing: the handle swells into a see-through bubble.
+        @Published var moving = false
     }
 
     private let model = Model()
@@ -158,7 +160,8 @@ final class VolumeHUD {
     /// Counts shows, so a hide that finishes after a new show doesn't hide it.
     private var generation = 0
     private var hideWork: DispatchWorkItem?
-    static let button: CGFloat = 76
+    private var settleWork: DispatchWorkItem?
+    static let button: CGFloat = 56
     static let barWidth: CGFloat = 300
     static let gap: CGFloat = 12
     private static let size = NSSize(width: button + gap + barWidth + glassMargin * 2,
@@ -167,7 +170,10 @@ final class VolumeHUD {
     private init() {}
 
     func show(level: Float, muted: Bool) {
-        if model.level != level { model.level = level }
+        if model.level != level {
+            if model.open { bubble() }
+            model.level = level
+        }
         if model.muted != muted { model.muted = muted }
         hideWork?.cancel()
         hideWork = nil
@@ -185,6 +191,21 @@ final class VolumeHUD {
         } else if !model.open {
             animate(GlassMotion.open) { model.open = true }
         }
+    }
+
+    /// The handle turns into a bubble while the level moves, and settles
+    /// back into a white handle a moment after it stops.
+    private func bubble() {
+        if !model.moving {
+            animate(.spring(response: 0.3, dampingFraction: 0.55)) { model.moving = true }
+        }
+        settleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.animate(.spring(response: 0.35, dampingFraction: 0.7)) { self.model.moving = false }
+        }
+        settleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     func hideSoon() {
@@ -256,50 +277,38 @@ private struct VolumeHUDView: View {
             HStack(spacing: VolumeHUD.gap) {
                 if model.isShown {
                     Image(systemName: symbol)
-                        .font(.system(size: 24, weight: .semibold))
+                        .font(.system(size: 20, weight: .semibold))
                         .frame(width: VolumeHUD.button, height: VolumeHUD.button)
                         .glassSurface(in: Circle())
                         .glassEntrance(materialize: true)
                         .glassMorph("button", in: glass)
                 }
                 if model.isShown && model.open {
-                    // Like Control Center's Display slider: title, a thin
-                    // track with a white handle, small and large icons.
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Sound").font(.system(size: 13, weight: .semibold))
-                            Spacer()
-                            Text("\(Int((model.level * 100).rounded())) %")
-                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .contentTransition(.numericText())
-                        }
-                        HStack(spacing: 10) {
-                            Image(systemName: "speaker.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                            GeometryReader { geo in
-                                let thumb: CGFloat = 30
-                                let x = (geo.size.width - thumb) * level
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color.white.opacity(0.25))
-                                        .frame(height: 5)
-                                    Capsule().fill(Color.white)
-                                        .frame(width: x + thumb / 2, height: 5)
-                                    Capsule().fill(Color.white)
-                                        .frame(width: thumb, height: 20)
-                                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                                        .offset(x: x)
-                                }
-                                .frame(height: geo.size.height)
+                    // Like Control Center's slider: a thin track with a white
+                    // handle that swells into a see-through bubble while it moves.
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        GeometryReader { geo in
+                            let thumb: CGFloat = 30
+                            let x = (geo.size.width - thumb) * level
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.25))
+                                    .frame(height: 5)
+                                Capsule().fill(Color.white)
+                                    .frame(width: x + thumb / 2, height: 5)
+                                VolumeThumb(moving: model.moving)
+                                    .frame(width: thumb, height: 20)
+                                    .offset(x: x)
                             }
-                            .frame(height: 20)
-                            .animation(.spring(response: 0.25, dampingFraction: 0.85), value: level)
-                            Image(systemName: "speaker.wave.3.fill")
-                                .font(.system(size: 14, weight: .semibold))
+                            .frame(height: geo.size.height)
                         }
+                        .frame(height: 20)
+                        .animation(.spring(response: 0.25, dampingFraction: 0.85), value: level)
+                        Image(systemName: "speaker.wave.3.fill")
+                            .font(.system(size: 14, weight: .semibold))
                     }
                     .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
                     .frame(width: VolumeHUD.barWidth, height: VolumeHUD.button)
                     .glassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     // Pulled out of the button: it melts from its neighbour.
@@ -311,5 +320,25 @@ private struct VolumeHUDView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Volume \(Int((model.level * 100).rounded())) percent")
+    }
+}
+
+/// The slider's handle: a white pill at rest; while the level moves it
+/// swells into a clear bubble of glass you can see the track through.
+private struct VolumeThumb: View {
+    let moving: Bool
+
+    var body: some View {
+        ZStack {
+            Capsule().fill(Color.white)
+                .opacity(moving ? 0 : 1)
+            if moving {
+                Capsule().fill(Color.white.opacity(0.001))
+                    .glassSurface(.clear, interactive: true, dimming: 0, in: Capsule())
+                    .transition(.opacity)
+            }
+        }
+        .shadow(color: .black.opacity(moving ? 0 : 0.15), radius: 2, y: 1)
+        .scaleEffect(x: moving ? 1.5 : 1, y: moving ? 1.6 : 1)
     }
 }
