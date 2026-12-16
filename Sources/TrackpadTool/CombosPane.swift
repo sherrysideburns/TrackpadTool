@@ -167,11 +167,12 @@ private struct ComboRowView: View {
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(moves) { move in
-                            tile(move: move, selected: chosen?.id == move.id, on: on)
-                        }
+                        // Changed by hand: a Custom tile, first and chosen.
                         if custom {
                             tile(move: nil, selected: true, on: on)
+                        }
+                        ForEach(moves) { move in
+                            tile(move: move, selected: chosen?.id == move.id, on: on)
                         }
                     }
                     .padding(.vertical, 2)
@@ -188,8 +189,10 @@ private struct ComboRowView: View {
             // Advanced mode: every gesture of the row, set one by one (was the
             // Gestures page).
             if store.settings.advancedMode {
+                // Under the tiles, lined up with them.
                 GestureList(gestures: row.gestures, app: app)
-                    .padding(.top, 4)
+                    .padding(.leading, 108)
+                    .padding(.top, 2)
             }
         }
         .padding(.vertical, 12)
@@ -364,9 +367,9 @@ struct GestureList: View {
         VStack(spacing: 0) {
             ForEach(Array(gestures.enumerated()), id: \.element.id) { index, gesture in
                 if index > 0 { Divider() }
-                GestureRow(gesture: gesture, app: app)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                GestureRow(gesture: gesture, app: app, compact: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
             }
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
