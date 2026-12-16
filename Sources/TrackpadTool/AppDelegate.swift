@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Force press calibration, in its own window (from Settings or the dropdown).
     func showCalibration() {
         if popover.isShown { popover.performClose(nil) }
+        GlassMenuController.shared.close()
         if calibrationWindow == nil {
             let view = ForceCalibrationSheet { [weak self] value in
                 if let value = value {
@@ -207,6 +208,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     @objc func togglePopover() {
         guard let button = statusItem.button else { return }
+        let glassMenu = GlassMenuController.shared
+        if glassMenu.isShown {
+            glassMenu.close()
+            return
+        }
+        // macOS 26 and later: loose glass tiles, like Control Center.
+        // Advanced mode keeps the list of every gesture in the popover.
+        if !popover.isShown && glassAvailable && !SettingsStore.shared.settings.advancedMode {
+            Log.breadcrumb("Opened the glass menu")
+            NSApp.activate(ignoringOtherApps: true)
+            status.watch("dropdown", true)
+            glassMenu.show(below: button, status: status,
+                           openSettings: { [weak self] in self?.openSettings() },
+                           onClose: { [weak self] in self?.status.watch("dropdown", false) })
+            return
+        }
         if popover.isShown {
             popover.performClose(nil)
         } else {
@@ -221,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     @objc func openSettings() {
         Log.breadcrumb("Opened Settings")
         if popover.isShown { popover.performClose(nil) }
+        GlassMenuController.shared.close()
         if settingsWindow == nil {
             let view = SettingsView().environmentObject(SettingsStore.shared)
             let window = NSWindow(
