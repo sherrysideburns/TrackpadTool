@@ -338,6 +338,7 @@ final class ClickTap {
     private static let replayMark: Int64 = 0x5450_5454
 
     // Event types without a CGEventType case.
+    private static var loggedForce = false
     private static let quickLookType: UInt32 = 33   // NSEvent.EventType.quickLook
     private static let pressureType: UInt32 = 34    // NSEvent.EventType.pressure
 
@@ -422,7 +423,8 @@ final class ClickTap {
         CGEvent.tapEnable(tap: t, enable: true)
         if watchForce {
             MultitouchReader.shared.onForceFrame = { [weak self] points in self?.forceFrame(points) }
-            Log.info("Watching force presses")
+            // Once per launch: the watcher restarts with many settings changes.
+            if !Self.loggedForce { Self.loggedForce = true; Log.info("Watching force presses") }
         }
     }
 
