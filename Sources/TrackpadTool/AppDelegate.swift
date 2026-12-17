@@ -48,15 +48,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // The click watcher can only start once Accessibility is allowed; retry until then.
         // When Accessibility is allowed again after being taken away, the
         // old watcher no longer receives events: make a new one.
-        var wasTrusted = AX.isTrusted
-        retryTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
-            let trusted = AX.isTrusted
-            if trusted && (!wasTrusted || GestureEngine.shared.clickTapFailed) {
-                Log.info("Accessibility allowed: restarting the click watcher")
-                GestureEngine.shared.restartClickWatcher()
-            }
-            wasTrusted = trusted
+        // macOS announces changes to the Accessibility list; check then, and
+        // poll only while we're still waiting for permission.
+        wasTrusted = AX.isTrusted
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: .main
+        ) { [weak self] _ in
+            // The new value takes a moment to arrive.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.checkAccessibility() }
         }
+        startAccessibilityPolling()
 
         // Combo files of earlier versions become tiles (once).
         if !SettingsStore.shared.isFirstLaunch { SettingsStore.shared.moveOldComboFiles() }
@@ -113,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                     let store = SettingsStore.shared
                     store.settings.forceCalibration = value
                     store.settings.forceStrength = .matchMac
-                    Log.info(String(format: "Force press calibrated: macOS force-clicks at %.0f", value))
+                    Log.breadcrumb(String(format: "Force press calibrated: macOS force-clicks at %.0f", value))
                     GlassHUD.shared.show(symbol: "hand.point.up.braille", text: "Force press matches macOS")
                 }
                 self?.calibrationWindow?.close()
@@ -139,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             let view = WelcomeView(status: status, choosesSetup: firstLaunch) { [weak self] setup in
                 if let setup = setup {
                     SettingsStore.shared.settings = setup.settings
-                    Log.info("First launch: started with \(setup.title)")
+                    Log.breadcrumb("First launch: started with \(setup.title)")
                 }
                 self?.welcomeWindow?.close()
                 self?.welcomeWindow = nil
@@ -168,7 +169,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return true
     }
 
+    private var wasTrusted = false
+
+    /// The click watcher can only start once Accessibility is allowed, and
+    /// needs to be made again after it was taken away and allowed again.
+    private func checkAccessibility() {
+        let trusted = AX.isTrusted
+        if trusted && (!wasTrusted || GestureEngine.shared.clickTapFailed) {
+            Log.info("Accessibility allowed: restarting the click watcher")
+            GestureEngine.shared.restartClickWatcher()
+        }
+        wasTrusted = trusted
+        if trusted && !GestureEngine.shared.clickTapFailed {
+            retryTimer?.invalidate()
+            retryTimer = nil
+        } else {
+            startAccessibilityPolling()
+        }
+    }
+
+    /// Every 3 s, only while Accessibility isn't allowed (or the watcher failed).
+    private func startAccessibilityPolling() {
+        guard retryTimer == nil, !(AX.isTrusted && !GestureEngine.shared.clickTapFailed) else { return }
+        retryTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            self?.checkAccessibility()
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        SettingsStore.shared.saveNow()
         Log.stop()
     }
 

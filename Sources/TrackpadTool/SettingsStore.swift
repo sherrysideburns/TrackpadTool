@@ -10,6 +10,7 @@ final class SettingsStore: ObservableObject {
     @Published var settings: Settings {
         didSet {
             guard settings != oldValue else { return }
+            clearCaches()
             save()
             GestureEngine.shared.reconfigure()
             if settings.enabled != oldValue.enabled {
@@ -19,6 +20,17 @@ final class SettingsStore: ObservableObject {
                 DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.applyDockPolicy() }
             }
         }
+    }
+
+    // Worked out from the settings, kept until they change (the views ask
+    // for these many times per redraw and per animation step). Main thread.
+    var tileCache: [MoveRow: [Move]] = [:]
+    var currentMoveCache: [MoveRow: CachedMove] = [:]
+    struct CachedMove { let move: Move? }
+
+    private func clearCaches() {
+        tileCache.removeAll(keepingCapacity: true)
+        currentMoveCache.removeAll(keepingCapacity: true)
     }
 
     let fileURL: URL
@@ -54,11 +66,36 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// Saving happens off the main thread, a moment after the last change,
+    /// so dragging a slider or typing doesn't write the file every time.
+    private let saveQueue = DispatchQueue(label: "TrackpadTool.settings-save", qos: .utility)
+    private var pendingSave: DispatchWorkItem?
+
     func save() {
+        pendingSave?.cancel()
+        let snapshot = settings
+        let url = fileURL
+        let work = DispatchWorkItem { Self.write(snapshot, to: url) }
+        pendingSave = work
+        saveQueue.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// Writes right away and waits; for quitting.
+    func saveNow() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        let snapshot = settings
+        let url = fileURL
+        saveQueue.sync { Self.write(snapshot, to: url) }
+    }
+
+    private static func write(_ settings: Settings, to url: URL) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(settings) {
-            try? data.write(to: fileURL, options: .atomic)
+        do {
+            try encoder.encode(settings).write(to: url, options: .atomic)
+        } catch {
+            Log.error("Settings couldn't be saved: \(error.localizedDescription)")
         }
     }
 

@@ -18,6 +18,8 @@ struct ActionMenu: View {
     let onSelect: (ActionKind?) -> Void
 
     var body: some View {
+        // Built once per redraw, before the menu (house rule).
+        let groups = self.groups
         Menu {
             if let title = inheritTitle {
                 check(title, selected: current == nil) { onSelect(nil) }

@@ -21,13 +21,19 @@ final class ConflictChecker: ObservableObject {
         // Setting Mission Control / App Exposé to "Off" is stored in the Dock's
         // preferences, not the trackpad's, so check both.
         let verticalInUse = dockFlag("showMissionControlGestureEnabled") || dockFlag("showAppExposeGestureEnabled")
-        threeHoriz = isOn("TrackpadThreeFingerHorizSwipeGesture")
-        threeVert = verticalInUse && isOn("TrackpadThreeFingerVertSwipeGesture")
-        fourHoriz = isOn("TrackpadFourFingerHorizSwipeGesture")
-        fourVert = verticalInUse && isOn("TrackpadFourFingerVertSwipeGesture")
-        threeFingerDrag = isOn("TrackpadThreeFingerDrag")
-        notificationCenterSwipe = isOn("TrackpadTwoFingerFromRightEdgeSwipeGesture")
-        cornerRightClick = isOn("TrackpadCornerSecondaryClick")
+        put(\.threeHoriz, isOn("TrackpadThreeFingerHorizSwipeGesture"))
+        put(\.threeVert, verticalInUse && isOn("TrackpadThreeFingerVertSwipeGesture"))
+        put(\.fourHoriz, isOn("TrackpadFourFingerHorizSwipeGesture"))
+        put(\.fourVert, verticalInUse && isOn("TrackpadFourFingerVertSwipeGesture"))
+        put(\.threeFingerDrag, isOn("TrackpadThreeFingerDrag"))
+        put(\.notificationCenterSwipe, isOn("TrackpadTwoFingerFromRightEdgeSwipeGesture"))
+        put(\.cornerRightClick, isOn("TrackpadCornerSecondaryClick"))
+    }
+
+    /// Publishes only a real change: a publish redraws open pages and
+    /// closes open menus.
+    private func put(_ kp: ReferenceWritableKeyPath<ConflictChecker, Bool>, _ value: Bool) {
+        if self[keyPath: kp] != value { self[keyPath: kp] = value }
     }
 
     private func isOn(_ key: String) -> Bool {

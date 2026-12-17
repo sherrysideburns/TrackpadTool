@@ -74,7 +74,7 @@ final class ShortcutRecorder: ObservableObject {
 
     func stop() {
         let was = recording
-        recording = false
+        if was { recording = false }
         if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = nil
         if was { HotKeyCenter.shared.resume() }

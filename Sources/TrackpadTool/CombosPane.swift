@@ -156,15 +156,7 @@ struct CombosPane: View {
 
     private func load(_ combo: ReadyCombo) {
         page.explained = nil
-        let custom = store.customComboRows
-        if !custom.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Load “\(combo.name)”?"
-            alert.informativeText = "This replaces your changes in: \(custom.map { $0.title }.joined(separator: ", "))."
-            alert.addButton(withTitle: "Load")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
+        guard store.confirmLoad(combo) else { return }
         store.applyCombo(combo)
         GlassHUD.shared.show(symbol: "square.grid.3x2", text: "Combo “\(combo.name)” loaded")
     }
@@ -379,6 +371,7 @@ private struct MoveTile: View {
                     }
                     .buttonStyle(.borderless)
                     .help("What does this tile do?")
+                    .accessibilityLabel("What \(name) does")
                 }
             }
             Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
@@ -392,6 +385,11 @@ private struct MoveTile: View {
             .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: selected ? 2 : 1))
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture(perform: onTap)
+        // Usable with VoiceOver: a button that picks the tile.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, onTap)
     }
 }
 
@@ -534,8 +532,9 @@ struct RowSetMenu: View {
         let current = store.currentMove(row)
         let on = row.group.map(store.groupIsOn) ?? store.comboRowIsOn(row)
         let chosen = on ? current : store.rememberedMove(row)
+        let groups = store.setGroups(for: row, keeping: chosen?.id)
         Menu(on ? (current?.name ?? "Custom") : "Off") {
-            ForEach(store.setGroups(for: row, keeping: chosen?.id), id: \.title) { group in
+            ForEach(groups) { group in
                 Section(group.title) {
                     ForEach(group.moves) { move in
                         Button((move.id == current?.id ? "✓ " : "") + move.name) {

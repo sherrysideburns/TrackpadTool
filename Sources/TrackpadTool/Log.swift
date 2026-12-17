@@ -67,7 +67,7 @@ enum Log {
 
         if let marker = try? String(contentsOf: markerURL, encoding: .utf8), marker != cleanMark {
             previousSessionEndedUnexpectedly = true
-            write("WARN", "The previous session ended without quitting normally (crash, freeze or Force Quit). Last activity: \(marker.trimmingCharacters(in: .whitespacesAndNewlines))")
+            write("WARN", "The previous session ended without quitting normally (crash, freeze or Force Quit). Session marker: \(marker.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
         updateMarker("launched")
 
@@ -85,7 +85,8 @@ enum Log {
     /// Call when quitting normally.
     static func stop() {
         info("Quit normally")
-        try? cleanMark.write(to: markerURL, atomically: true, encoding: .utf8)
+        // After any marker write still queued, so "quit normally" is last.
+        markerQueue.sync { try? cleanMark.write(to: markerURL, atomically: true, encoding: .utf8) }
     }
 
     /// A rebuild (pkill) or logout asks the app to stop with SIGTERM: quit
@@ -122,9 +123,8 @@ enum Log {
         _ = text.withCString { strncpy(crashActivity, $0, crashActivitySize - 1) }
         crashActivity[crashActivitySize - 1] = 0
         lock.unlock()
-        // Kept in memory only: what you do isn't written to the log file. It
-        // only shows up in a crash or freeze note, to explain what happened.
-        updateMarker(message)
+        // Kept in memory only: what you do isn't written to disk. It only
+        // shows up in a crash or freeze note, to explain what happened.
     }
 
     static var recentActivity: String {
@@ -223,6 +223,11 @@ enum Log {
             Log.write("CRASH", "Uncaught exception \(exception.name.rawValue): \(exception.reason ?? "")\n\(exception.callStackSymbols.joined(separator: "\n"))")
         }
         crashFD = fd
+        // Set these up now, not for the first time inside the crash handler
+        // (lazy set-up and loading the unwinder aren't crash-safe).
+        _ = crashFrames
+        _ = crashActivity
+        _ = backtrace(crashFrames, 1)
         for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE] {
             signal(sig) { s in
                 // Only crash-safe calls here: no text building, no locks, no

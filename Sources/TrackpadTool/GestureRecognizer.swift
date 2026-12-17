@@ -16,11 +16,23 @@ final class GestureRecognizer {
 
     var onEvent: ((Event) -> Void)?
 
-    /// Only look for these when a gesture of that kind is in use.
-    var detectTipTap = false
-    var detectEdges = false
-    /// Report `.slide` after up/down swipes (a slider such as the volume is in use).
-    var reportSlides = false
+    /// What to look for. Set on the main thread, read on the trackpad's
+    /// thread: kept behind a lock and copied once per frame.
+    struct Options: Equatable {
+        /// Only look for these when a gesture of that kind is in use.
+        var tipTap = false
+        var edges = false
+        /// Report `.slide` after up/down swipes (a slider such as the volume is in use).
+        var slides = false
+    }
+    private let optionsLock = NSLock()
+    private var sharedOptions = Options()
+    /// This frame's copy.
+    private var options = Options()
+
+    func setOptions(_ o: Options) {
+        optionsLock.lock(); sharedOptions = o; optionsLock.unlock()
+    }
 
     /// How far the fingers must travel (fraction of the trackpad) to count as a swipe.
     var swipeThreshold: Float = 0.10
@@ -58,10 +70,14 @@ final class GestureRecognizer {
     private var edgeSlideLastY: Float = 0
 
     func process(_ points: [TouchPoint], timestamp t: Double) {
-        let ids = Set(points.map { $0.id })
-        let previous = Set(tracks.keys)
-        let added = ids.subtracting(previous)
-        let removed = previous.subtracting(ids)
+        optionsLock.lock(); options = sharedOptions; optionsLock.unlock()
+        // Arrays, not sets: empty on almost every frame, so nothing to allocate.
+        var added: [Int32] = []
+        for p in points where tracks[p.id] == nil { added.append(p.id) }
+        var removed: [Int32] = []
+        if tracks.count + added.count != points.count {
+            for id in tracks.keys where !points.contains(where: { $0.id == id }) { removed.append(id) }
+        }
         for p in points {
             if var tr = tracks[p.id] {
                 tr.x = p.x; tr.y = p.y
@@ -71,8 +87,8 @@ final class GestureRecognizer {
             }
         }
 
-        if detectTipTap { tipTapStep(points, added: added, removed: removed, t: t) }
-        if detectEdges { edgeStep(points, added: added, t: t) }
+        if options.tipTap { tipTapStep(points, added: added, removed: removed, t: t) }
+        if options.edges { edgeStep(points, added: added, t: t) }
         swipeStep(points)
 
         for id in removed { tracks[id] = nil }
@@ -80,7 +96,7 @@ final class GestureRecognizer {
 
     // MARK: TipTap
 
-    private func tipTapStep(_ points: [TouchPoint], added: Set<Int32>, removed: Set<Int32>, t: Double) {
+    private func tipTapStep(_ points: [TouchPoint], added: [Int32], removed: [Int32], t: Double) {
         let n = points.count
         if tipFinger == nil {
             // A second finger lands while the first has been resting for a moment.
@@ -116,7 +132,7 @@ final class GestureRecognizer {
 
     // MARK: Edge swipes
 
-    private func edgeStep(_ points: [TouchPoint], added: Set<Int32>, t: Double) {
+    private func edgeStep(_ points: [TouchPoint], added: [Int32], t: Double) {
         let n = points.count
         if n != 2 {
             edgeCandidate = nil
@@ -169,7 +185,7 @@ final class GestureRecognizer {
             edgeFired = true
             edgeCandidate = nil
             onEvent?(.trigger(candidate))
-            if reportSlides && candidate.isVerticalSlide {
+            if options.slides && candidate.isVerticalSlide {
                 edgeSliding = true
                 edgeSlideLastY = c.y
             }
@@ -219,7 +235,7 @@ final class GestureRecognizer {
             // After an up/down swipe the fingers can keep moving a slider.
             // Only with all the swipe's fingers down: with fewer, it would
             // scroll or move the pointer at the same time.
-            if reportSlides && n == sessionFingers {
+            if options.slides && n == sessionFingers {
                 let dy = c.y - slideLastY
                 if abs(dy) >= 0.002 {
                     slideLastY = c.y

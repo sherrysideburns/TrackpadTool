@@ -85,6 +85,7 @@ final class MultitouchReader {
     /// Listening was asked for (even if no trackpad is connected yet).
     private var wanted = false
     private var lastDeviceCheck: TimeInterval = 0
+    private var lastStartAttempt: TimeInterval = 0
     private let deliverLock = NSLock()
 
     // Guarded by `lock` (written on the framework's thread, read anywhere):
@@ -174,8 +175,14 @@ final class MultitouchReader {
 
     @discardableResult
     func start() -> Bool {
+        let wasWanted = wanted
         wanted = true
         if isRunning { return true }
+        // No trackpad found a moment ago: don't walk the device list again on
+        // every settings change; refreshDevicesIfNeeded notices a new one.
+        let now = ProcessInfo.processInfo.systemUptime
+        if wasWanted && lastStartAttempt > 0 && now - lastStartAttempt < 10 { return false }
+        lastStartAttempt = now
         guard loadFramework(), let createList = createList, let register = register, let startDevice = startDevice else {
             return false
         }
@@ -189,9 +196,10 @@ final class MultitouchReader {
             let device = UnsafeMutableRawPointer(mutating: raw)
             let kind = isMouse(device)
             if kind.mouse { skipped.append(kind.family); continue }
+            // Its number first, so its first frames already get their own finger ids.
+            lock.lock(); deviceNumber[UInt(bitPattern: device)] = Int32(devices.count); lock.unlock()
             register(device, contactCallback)
             startDevice(device, 0)
-            lock.lock(); deviceNumber[UInt(bitPattern: device)] = Int32(devices.count); lock.unlock()
             devices.append(device)
         }
         isRunning = !devices.isEmpty
@@ -219,20 +227,23 @@ final class MultitouchReader {
     /// works when no trackpad was there before (it may be now).
     func restart() {
         guard wanted else { return }
+        lastStartAttempt = 0
         stop()
         start()
     }
 
     /// A trackpad connected or removed since we started: start over with
-    /// the new list. Checked often while waiting for a first trackpad,
-    /// otherwise every 10 s.
+    /// the new list. Checked every 10 s, only while gestures need the trackpad.
     func refreshDevicesIfNeeded() {
         guard wanted, let createList = createList else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if isRunning && now - lastDeviceCheck < 10 { return }
+        if now - lastDeviceCheck < 10 { return }
         lastDeviceCheck = now
         guard let list = createList()?.takeRetainedValue() else { return }
-        if CFArrayGetCount(list) != listedCount || !isRunning { restart() }
+        if CFArrayGetCount(list) != listedCount {
+            lastStartAttempt = 0
+            restart()
+        }
     }
 
     /// Number of fingers on the trackpad right now (0 if it has gone quiet).
@@ -256,14 +267,24 @@ final class MultitouchReader {
         perDevice[key] = (points, now)
         // All trackpads' fingers together; a quiet trackpad's empty frames
         // no longer wipe out the fingers on the other one.
-        var merged: [TouchPoint] = []
-        for (_, entry) in perDevice where now - entry.at < 0.3 { merged += entry.points }
+        // One trackpad (the usual case): its frame as is, no new array.
+        let merged: [TouchPoint]
+        if perDevice.count == 1 {
+            merged = points
+        } else {
+            var all: [TouchPoint] = []
+            for (_, entry) in perDevice where now - entry.at < 0.3 { all += entry.points }
+            merged = all
+        }
         _points = merged
         _lastFrame = now
         _frameTime = timestamp
-        var started: [Int32: Double] = [:]
-        for p in merged { started[p.id] = _started[p.id] ?? timestamp }
-        _started = started
+        // When each finger landed: add new ones, drop lifted ones (only
+        // rebuilt when a finger lifted, not on every frame).
+        for p in merged where _started[p.id] == nil { _started[p.id] = timestamp }
+        if _started.count > merged.count {
+            _started = _started.filter { id, _ in merged.contains { $0.id == id } }
+        }
         let frame = _onFrame, force = _onForceFrame
         lock.unlock()
         frame?(merged, timestamp)

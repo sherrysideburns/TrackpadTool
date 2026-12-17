@@ -12,7 +12,7 @@ enum ProblemReport {
     static let issuesURL = AppInfo.website.appendingPathComponent("issues/new")
 
     /// The report text. Settings (which include app identifiers) only when asked.
-    static func build(description: String, includeSettings: Bool) -> String {
+    static func build(description: String, includeSettings: Bool, logTail: String? = nil) -> String {
         let store = SettingsStore.shared
         let s = store.settings
         let modulesOn = ModuleID.allCases.filter { store.isOn($0) }.map(\.title)
@@ -39,7 +39,7 @@ enum ProblemReport {
         }
         lines.append("")
         lines.append("Last log lines:")
-        lines.append(scrub(Log.tail(lines: 300)))
+        lines.append(logTail ?? scrub(Log.tail(lines: 300)))
         return lines.joined(separator: "\n")
     }
 
@@ -63,15 +63,19 @@ enum ProblemReport {
     /// Mac's name.
     static func scrub(_ text: String) -> String {
         var out = text.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        // (Host.current() can wait on the network; these answer at once.)
-        let computerName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
-        let localName = SCDynamicStoreCopyLocalHostName(nil) as String? ?? ""
-        let personal = [NSFullUserName(), NSUserName(), computerName, localName]
-        for word in personal where word.count >= 3 {
+        for word in personalWords {
             out = out.replacingOccurrences(of: word, with: "[removed]", options: .caseInsensitive)
         }
         return out
     }
+
+    /// Names to take out, looked up once. (Host.current() can wait on the
+    /// network; these answer at once.)
+    private static let personalWords: [String] = {
+        let computerName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
+        let localName = SCDynamicStoreCopyLocalHostName(nil) as String? ?? ""
+        return [NSFullUserName(), NSUserName(), computerName, localName].filter { $0.count >= 3 }
+    }()
 
     /// The model identifier, like "Mac15,3" (not the serial number).
     private static func macModel() -> String {
@@ -103,7 +107,12 @@ final class ReportModel: ObservableObject {
     @Published var showPreview = false
     @Published var message: String?
 
-    var report: String { ProblemReport.build(description: description, includeSettings: includeSettings) }
+    /// Read and cleaned once per window, not on every keystroke.
+    private lazy var logTail = ProblemReport.scrub(Log.tail(lines: 300))
+
+    var report: String {
+        ProblemReport.build(description: description, includeSettings: includeSettings, logTail: logTail)
+    }
 }
 
 struct ReportView: View {
@@ -177,7 +186,7 @@ struct ReportView: View {
         service.subject = "TrackpadTool \(AppInfo.version): problem report"
         let text = model.description.trimmingCharacters(in: .whitespacesAndNewlines)
         service.perform(withItems: [text.isEmpty ? "The report is attached." : text, file])
-        Log.info("Problem report: opened in Mail")
+        Log.breadcrumb("Problem report: opened in Mail")
         onClose()
     }
 
@@ -190,7 +199,7 @@ struct ReportView: View {
         ]
         if let url = parts?.url {
             NSWorkspace.shared.open(url)
-            Log.info("Problem report: opened a GitHub issue")
+            Log.breadcrumb("Problem report: opened a GitHub issue")
             onClose()
         }
     }

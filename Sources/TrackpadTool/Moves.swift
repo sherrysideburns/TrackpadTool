@@ -159,9 +159,12 @@ enum MoveCatalog {
         + clickMoves(.threeClick) + clickMoves(.fourClick) + cornerMoves
         + tipTapMoves + edgeMoves + forceMoves
 
-    static func moves(for row: MoveRow) -> [Move] { all.filter { $0.row == row } }
+    private static let byRow = Dictionary(grouping: all, by: \.row)
+    private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
-    static func move(_ id: String) -> Move? { all.first { $0.id == id } }
+    static func moves(for row: MoveRow) -> [Move] { byRow[row] ?? [] }
+
+    static func move(_ id: String) -> Move? { byID[id] }
 
     /// Placeholder combos; real names come before 1.0.
     static let combos: [ReadyCombo] = [
@@ -343,8 +346,10 @@ extension SettingsStore {
     /// The tile that matches the row exactly; nil when the row is off or
     /// was changed by hand (shown as "Custom").
     func currentMove(_ row: MoveRow) -> Move? {
-        guard comboRowIsOn(row) else { return nil }
-        return allTiles(for: row).first { matches($0) }
+        if let hit = currentMoveCache[row] { return hit.move }
+        let move = comboRowIsOn(row) ? allTiles(for: row).first { matches($0) } : nil
+        currentMoveCache[row] = CachedMove(move: move)
+        return move
     }
 
     /// The tile to show as chosen while a row is off.

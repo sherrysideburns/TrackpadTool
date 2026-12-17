@@ -17,6 +17,21 @@ struct ActionUse: Identifiable {
 
 extension SettingsStore {
     /// Every place an action is set, in a fixed order.
+    /// How often each action is used, counted in one pass (the Actions
+    /// page needs every count on every redraw).
+    func useCounts() -> [ActionKind: Int] {
+        var counts: [ActionKind: Int] = [:]
+        let perApp = isOn(.perAppGestures)
+        for g in Gesture.allCases where isAvailable(g) {
+            if let k = settings.bindings[g.key]?.kind { counts[k, default: 0] += 1 }
+            if perApp {
+                for p in settings.apps.values { if let k = p.bindings[g.key]?.kind { counts[k, default: 0] += 1 } }
+            }
+        }
+        for k in settings.keyShortcuts where k.shortcut != nil { counts[k.action.kind, default: 0] += 1 }
+        return counts
+    }
+
     func uses(of kind: ActionKind) -> [ActionUse] {
         var out: [ActionUse] = []
         for g in Gesture.allCases where isAvailable(g) && settings.bindings[g.key]?.kind == kind {
@@ -119,7 +134,8 @@ struct ActionsPane: View {
     @ObservedObject private var page = ActionsPageState.shared
 
     var body: some View {
-        let sections = self.sections
+        let counts = store.useCounts()
+        let sections = self.sections(counts)
         let selected = sections.contains { $0.actions.contains(page.selected) }
             ? page.selected : (sections.first?.actions.first ?? .minimizeWindow)
         HStack(spacing: 0) {
@@ -136,7 +152,7 @@ struct ActionsPane: View {
                                           alignment: .leading, spacing: 10) {
                                     ForEach(section.actions) { kind in
                                         ActionCard(kind: kind, selected: kind == selected,
-                                                   uses: store.uses(of: kind).count) {
+                                                   uses: counts[kind, default: 0]) {
                                             page.selected = kind
                                             page.picking = false
                                         }
@@ -158,10 +174,10 @@ struct ActionsPane: View {
         }
     }
 
-    private var sections: [CategoryEntry] {
+    private func sections(_ counts: [ActionKind: Int]) -> [CategoryEntry] {
         ActionCategory.allCases.compactMap { category in
             let actions = category.actions.filter { kind in
-                if !store.uses(of: kind).isEmpty { return true }
+                if counts[kind, default: 0] > 0 { return true }
                 return store.settings.advancedMode || !kind.isAdvanced
             }
             return actions.isEmpty ? nil : CategoryEntry(category: category, actions: actions)
@@ -362,6 +378,7 @@ private struct UseCell: View {
                 }
                 .buttonStyle(.borderless)
                 .help(use.app == nil ? "Set this gesture back to macOS default" : "Let this gesture follow your normal setup again")
+                .accessibilityLabel("Remove \(use.text)")
                 .padding(2)
             }
         }

@@ -131,7 +131,10 @@ extension SettingsStore {
 
     /// Every tile of a row: ready-made first, then your own and imported.
     func allTiles(for row: MoveRow) -> [Move] {
-        MoveCatalog.moves(for: row) + settings.userCombos.compactMap { $0.move(row) }
+        if let hit = tileCache[row] { return hit }
+        let tiles = MoveCatalog.moves(for: row) + settings.userCombos.compactMap { $0.move(row) }
+        tileCache[row] = tiles
+        return tiles
     }
 
     /// The tiles shown on Combos: hidden ones left out, except the chosen one.
@@ -201,6 +204,25 @@ extension SettingsStore {
         Log.breadcrumb("Combo creator: deleted a tile")
     }
 
+    // MARK: Loading a ready combo
+
+    /// Asks before a ready combo replaces rows you set up by hand. True =
+    /// go ahead. `aboveMenus`: from the glass menu, whose window sits above
+    /// ordinary alerts.
+    func confirmLoad(_ combo: ReadyCombo, aboveMenus: Bool = false) -> Bool {
+        let custom = customComboRows
+        guard !custom.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Load “\(combo.name)”?"
+        alert.informativeText = "This replaces your changes in: \(custom.map(\.title).joined(separator: ", "))."
+        alert.addButton(withTitle: "Load")
+        alert.addButton(withTitle: "Cancel")
+        if aboveMenus {
+            alert.window.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
+        }
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     // MARK: Shortcut sets
 
     /// Every shortcut set: built in first, then your own and imported.
@@ -226,9 +248,11 @@ extension SettingsStore {
     }
 
     /// The set your shortcuts match now, if any.
-    var currentShortcutSet: ShortcutSet? {
-        let now = settings.keyShortcuts.filter { $0.shortcut != nil && $0.action.kind != .macDefault }
-        return allShortcutSets().first { set in
+    var currentShortcutSet: ShortcutSet? { currentShortcutSet(in: allShortcutSets()) }
+
+    func currentShortcutSet(in sets: [ShortcutSet]) -> ShortcutSet? {
+        let now = currentKeys
+        return sets.first { set in
             set.bindings.count == now.count && zip(set.bindings, now).allSatisfy {
                 $0.shortcut == $1.shortcut && $0.action == $1.action
             }
@@ -269,7 +293,13 @@ extension SettingsStore {
 
     /// A row's tiles for a "Load a set" menu, in groups: built in, yours,
     /// imported. Hidden ones are left out, except the one in use.
-    func setGroups(for row: MoveRow, keeping chosen: String? = nil) -> [(title: String, moves: [Move])] {
+    struct SetGroup: Identifiable {
+        let title: String
+        let moves: [Move]
+        var id: String { title }
+    }
+
+    func setGroups(for row: MoveRow, keeping chosen: String? = nil) -> [SetGroup] {
         let tiles = visibleTiles(for: row, keeping: chosen)
         func source(_ m: Move) -> UserCombo.Source? {
             guard let cid = m.comboID else { return nil }
@@ -280,7 +310,7 @@ extension SettingsStore {
             ("Yours", tiles.filter { source($0) == .mine }),
             ("Imported", tiles.filter { source($0) == .imported }),
         ]
-        return groups.filter { !$0.1.isEmpty }.map { (title: $0.0, moves: $0.1) }
+        return groups.filter { !$0.1.isEmpty }.map { SetGroup(title: $0.0, moves: $0.1) }
     }
 
     /// One row of your setup as a tile of your own, without a whole combo.
@@ -347,26 +377,6 @@ extension SettingsStore {
         var n = 2
         while used.contains("\(base) \(n)".lowercased()) { n += 1 }
         return "\(base) \(n)"
-    }
-
-    /// Saves the chosen rows of the current setup as a combo of your own.
-    @discardableResult
-    func saveCombo(named name: String, rows: [MoveRow]) -> UserCombo? {
-        var tiles: [String: [String: ActionConfig]] = [:]
-        for row in rows where comboRowIsOn(row) {
-            var raw: [String: ActionConfig] = [:]
-            for g in row.gestures { if let c = settings.bindings[g.key], c.kind != .macDefault { raw[g.key] = c } }
-            if !raw.isEmpty { tiles[row.rawValue] = raw }
-        }
-        guard !tiles.isEmpty else { return nil }
-        let combo = UserCombo(name: uniqueComboName(name), source: .mine, createdWith: Self.appVersion, tiles: tiles)
-        var s = settings
-        s.userCombos.insert(combo, at: 0)
-        // The rows now show the new tile as chosen.
-        for row in combo.rows { s.comboChoices[row.rawValue] = "user.\(combo.id).\(row.rawValue)" }
-        settings = s
-        Log.breadcrumb("Combo creator: saved a combo with \(tiles.count) tile(s)")
-        return combo
     }
 
     func deleteCombo(_ combo: UserCombo) {

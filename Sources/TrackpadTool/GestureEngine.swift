@@ -58,9 +58,11 @@ final class GestureEngine {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             self?.tapState.update(frontApp: app?.bundleIdentifier)
         }
-        let timer = Timer(timeInterval: 2, repeats: true) { _ in
+        // Cheap when nothing needs the trackpad: it returns right away.
+        let timer = Timer(timeInterval: 10, repeats: true) { _ in
             MultitouchReader.shared.refreshDevicesIfNeeded()
         }
+        timer.tolerance = 2
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
         clickTap.run = { action in
@@ -97,12 +99,13 @@ final class GestureEngine {
             }
         }
         let enabled = store.settings.enabled
-        recognizer.detectTipTap = enabled && (store.isUsed(.tipTapLeft) || store.isUsed(.tipTapRight))
-        recognizer.detectEdges = enabled && [Gesture.edgeLeft, .edgeRight, .edgeTop, .edgeBottom].contains { store.isUsed($0) }
+        let detectTipTap = enabled && (store.isUsed(.tipTapLeft) || store.isUsed(.tipTapRight))
+        let detectEdges = enabled && [Gesture.edgeLeft, .edgeRight, .edgeTop, .edgeBottom].contains { store.isUsed($0) }
         let slides = Gesture.allCases.filter { g in
             g.isVerticalSlide && store.allConfigs(for: g).contains { $0.kind == .volumeSlider }
         }
-        recognizer.reportSlides = enabled && !slides.isEmpty
+        let reportSlides = enabled && !slides.isEmpty
+        recognizer.setOptions(.init(tipTap: detectTipTap, edges: detectEdges, slides: reportSlides))
         // Two fingers sliding from an edge would scroll the page as well.
         let edgeSlider = enabled && slides.contains { $0.group == .edgeSwipes }
 
@@ -326,8 +329,6 @@ final class ClickTap {
     private var forceBaseline: Float = 0
     private var forceLimit: Float = 0
     private var forcePeak: Float = 0
-    private var sizeBaseline: Float = 0
-    private var sizePeak: Float = 0
     /// Where the finger pressed, for force presses in a corner.
     private var forcePoint: TouchPoint?
     // Main thread only:
@@ -351,7 +352,8 @@ final class ClickTap {
         blockScroll3 = blockScroll.three
         blockScroll4 = blockScroll.four
         watchSlider = edgeSlider
-        if wanted { start() }
+        // Not wanted any more: no failure left to retry.
+        if wanted { start() } else { failed = false }
     }
 
     /// An edge-swipe slider started (true) or ended (false).
@@ -378,7 +380,7 @@ final class ClickTap {
         stateLock.lock(); defer { stateLock.unlock() }
         let wanted = watchClicks || watchForce || blockScroll3 || blockScroll4 || watchSlider
         stop()
-        if wanted { start() }
+        if wanted { start() } else { failed = false }
     }
 
     private func start() {
@@ -437,8 +439,6 @@ final class ClickTap {
         forcePoint = p
         forceBaseline = p.pressure
         forcePeak = p.pressure
-        sizeBaseline = p.size
-        sizePeak = p.size
         forceLimit = forceThreshold(p.pressure)
         forceTriggered = false
         forceWatching = true
@@ -450,7 +450,6 @@ final class ClickTap {
         guard forceWatching, points.count == 1 else { forceLock.unlock(); return }
         let p = points[0]
         forcePeak = max(forcePeak, p.pressure)
-        sizePeak = max(sizePeak, p.size)
         var fire = false
         if !forceTriggered, forceLimit > 0, p.pressure >= forceLimit {
             forceTriggered = true

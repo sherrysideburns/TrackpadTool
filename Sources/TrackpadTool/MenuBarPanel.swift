@@ -40,6 +40,8 @@ struct MenuBarPanel: View {
                     }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
+                    .help("Dismiss")
+                    .accessibilityLabel("Dismiss")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -114,6 +116,7 @@ struct MenuBarPanel: View {
                 Menu("Load a combo") {
                     ForEach(combos) { combo in
                         Button(combo.name) {
+                            guard store.confirmLoad(combo) else { return }
                             store.applyCombo(combo)
                             GlassHUD.shared.show(symbol: "square.grid.3x2", text: "Combo “\(combo.name)” loaded")
                         }
@@ -193,8 +196,9 @@ struct MenuBarPanel: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 4)
             VStack(spacing: 0) {
-                ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
-                    if index > 0 { Divider().padding(.leading, 34) }
+                // By gesture, not position: the list changes with "Show all".
+                ForEach(gestures) { gesture in
+                    if gesture != gestures.first { Divider().padding(.leading, 34) }
                     MenuGestureRow(gesture: gesture, scope: scope, openSettings: openSettings)
                 }
             }

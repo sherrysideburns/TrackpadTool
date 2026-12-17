@@ -107,6 +107,7 @@ struct ShortcutsPane: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Remove this shortcut")
+                .accessibilityLabel("Remove shortcut")
             }
             if let s = b.shortcut, !s.isSafeEverywhere {
                 Label("Add ⌘, ⌥ or ⌃ (or use an F-key): a plain key would stop you typing it", systemImage: "exclamationmark.triangle.fill")
@@ -166,6 +167,8 @@ struct ShortcutsPane: View {
                 Image(systemName: "minus.circle")
             }
             .buttonStyle(.borderless)
+            .help("Remove this app")
+            .accessibilityLabel("Remove \(position.name)")
         }
     }
 
@@ -194,19 +197,21 @@ struct ShortcutSetMenu: View {
     @EnvironmentObject var store: SettingsStore
 
     var body: some View {
-        let sets = store.allShortcutSets().filter { !store.isHidden($0.id) }
-        let current = store.currentShortcutSet
+        let all = store.allShortcutSets()
+        let sets = all.filter { !store.isHidden($0.id) }
+        let current = store.currentShortcutSet(in: all)
+        // Built before the menu (house rule).
+        let groups = [SetList(title: "Built in", sets: sets.filter { $0.comboID == nil }),
+                      SetList(title: "Yours", sets: sets.filter { $0.source == .mine }),
+                      SetList(title: "Imported", sets: sets.filter { $0.source == .imported })]
+            .filter { !$0.sets.isEmpty }
         HStack(spacing: 6) {
             Text("Load a set").font(.caption).foregroundStyle(.secondary)
             Menu(current?.name ?? (store.currentKeys.isEmpty ? "None" : "Custom")) {
-                ForEach([("Built in", sets.filter { $0.comboID == nil }),
-                         ("Yours", sets.filter { $0.source == .mine }),
-                         ("Imported", sets.filter { $0.source == .imported })], id: \.0) { title, list in
-                    if !list.isEmpty {
-                        Section(title) {
-                            ForEach(list) { set in
-                                Button((set.id == current?.id ? "✓ " : "") + set.name) { load(set) }
-                            }
+                ForEach(groups) { group in
+                    Section(group.title) {
+                        ForEach(group.sets) { set in
+                            Button((set.id == current?.id ? "✓ " : "") + set.name) { load(set) }
                         }
                     }
                 }
@@ -215,6 +220,12 @@ struct ShortcutSetMenu: View {
             .controlSize(.small)
         }
         .textCase(nil)
+    }
+
+    private struct SetList: Identifiable {
+        let title: String
+        let sets: [ShortcutSet]
+        var id: String { title }
     }
 
     private func load(_ set: ShortcutSet) {

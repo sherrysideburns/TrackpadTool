@@ -22,6 +22,32 @@ enum CreatorTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// What's being typed: kept apart so a keystroke only redraws its field,
+/// not every row and tile of the page.
+final class ComboCreatorDraft: ObservableObject {
+    static let shared = ComboCreatorDraft()
+    @Published var name = ""
+    @Published var tileName = ""
+}
+
+/// A text field bound to the draft; the only view that redraws per keystroke.
+private struct DraftField: View {
+    @ObservedObject private var draft = ComboCreatorDraft.shared
+    let placeholder: String
+    let text: ReferenceWritableKeyPath<ComboCreatorDraft, String>
+    var onSubmit: () -> Void = {}
+
+    var body: some View {
+        TextField(placeholder, text: Binding(get: { draft[keyPath: text] }, set: { draft[keyPath: text] = $0 }))
+            .textFieldStyle(.roundedBorder)
+            .onSubmit(onSubmit)
+            .onChange(of: draft[keyPath: text]) { _ in
+                let state = ComboCreatorState.shared
+                if state.error != nil { state.error = nil }
+            }
+    }
+}
+
 /// What the page shows; kept while you switch pages.
 final class ComboCreatorState: ObservableObject {
     static let shared = ComboCreatorState()
@@ -32,8 +58,7 @@ final class ComboCreatorState: ObservableObject {
     @Published var keyPick: String?
     /// The row whose "Save as tile" field is open ("shortcuts" for Shortcuts).
     @Published var savingRow: String?
-    @Published var tileName = ""
-    @Published var name = ""
+
     @Published var error: String?
     @Published var message: String?
     /// The tile whose ⓘ explanation is open.
@@ -78,6 +103,8 @@ struct ComboCreatorPane: View {
                     Spacer()
                     Button { state.message = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.borderless)
+                        .help("Dismiss")
+                        .accessibilityLabel("Dismiss")
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.1)))
@@ -210,9 +237,7 @@ private struct CreateTab: View {
                     Image(systemName: "square.stack.3d.up")
                         .font(.system(size: 16))
                         .foregroundStyle(.secondary)
-                    TextField("Combo name, like My work setup", text: $state.name)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: state.name) { _ in state.error = nil }
+                    DraftField(placeholder: "Combo name, like My work setup", text: \.name)
                     Text("\(picked) of \(MoveRow.allCases.count + 1) rows")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize()
@@ -253,7 +278,8 @@ private struct CreateTab: View {
     }
 
     private func save() {
-        let name = state.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let draft = ComboCreatorDraft.shared
+        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { state.error = "Enter a name first."; return }
         guard MoveRow.allCases.contains(where: { pickName($0) != nil }) || keyPickName != nil else {
             state.error = "Pick a tile in at least one row."
@@ -263,7 +289,7 @@ private struct CreateTab: View {
             state.error = "Nothing to save in the rows you picked."
             return
         }
-        state.name = ""
+        draft.name = ""
         state.picks = [:]
         state.keyPick = nil
         state.error = nil
@@ -333,7 +359,7 @@ private struct CreateRow: View {
     }
 
     private func toggle(_ pick: String) {
-        state.error = nil
+        if state.error != nil { state.error = nil }
         if state.picks[row] == pick { state.picks[row] = nil } else { state.picks[row] = pick }
     }
 
@@ -348,7 +374,7 @@ private struct CreateRow: View {
                     .font(.system(size: 14))
                     .foregroundStyle(picked ? Color.accentColor : Color.secondary)
                 Text("Your setup").font(.system(size: 12, weight: .semibold))
-                ForEach((on ? store.setupLines(row) : ["off · macOS as usual"]).prefix(3), id: \.self) { line in
+                ForEach(Array((on ? store.setupLines(row) : ["off · macOS as usual"]).prefix(3).enumerated()), id: \.offset) { _, line in
                     Text(line).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if on, let m = current {
@@ -397,7 +423,7 @@ private struct SaveAsTileButton: View {
     var body: some View {
         let open = state.savingRow == key
         Button {
-            state.tileName = ""
+            ComboCreatorDraft.shared.tileName = ""
             state.savingRow = key
         } label: {
             Label("Save as tile", systemImage: "square.and.arrow.down")
@@ -414,10 +440,8 @@ private struct SaveAsTileButton: View {
         ), arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Save your \(title.lowercased()) setup as a tile").font(.callout)
-                TextField("Name, like My tabs", text: $state.tileName)
-                    .textFieldStyle(.roundedBorder)
+                DraftField(placeholder: "Name, like My tabs", text: \.tileName, onSubmit: commit)
                     .frame(width: 220)
-                    .onSubmit(commit)
                 HStack {
                     Spacer()
                     Button("Cancel") { state.savingRow = nil }
@@ -429,7 +453,7 @@ private struct SaveAsTileButton: View {
     }
 
     private func commit() {
-        let name = state.tileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = ComboCreatorDraft.shared.tileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         if save(name) {
             state.message = "Saved “\(name)”: it's with the sets of \(title)."
@@ -471,8 +495,8 @@ private struct ShortcutsCreateRow: View {
                                     .font(.system(size: 14))
                                     .foregroundStyle(picked ? Color.accentColor : Color.secondary)
                                 Text("Your setup").font(.system(size: 12, weight: .semibold))
-                                ForEach(on ? Array(ShortcutSet(id: "", name: "", summary: "", symbol: "", bindings: keys).lines.prefix(3))
-                                           : ["no shortcuts yet"], id: \.self) { line in
+                                ForEach(Array((on ? Array(ShortcutSet(id: "", name: "", summary: "", symbol: "", bindings: keys).lines.prefix(3))
+                                           : ["no shortcuts yet"]).enumerated()), id: \.offset) { _, line in
                                     Text(line).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 if on { Spacer().frame(height: 22) }
@@ -514,7 +538,7 @@ private struct ShortcutsCreateRow: View {
     }
 
     private func toggle(_ pick: String) {
-        state.error = nil
+        if state.error != nil { state.error = nil }
         state.keyPick = state.keyPick == pick ? nil : pick
     }
 }
@@ -537,7 +561,7 @@ private struct ShortcutSetTile: View {
                     .font(.system(size: 14))
                     .foregroundStyle(picked ? Color.accentColor : Color.secondary)
                 Text(set.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                ForEach(Array(set.lines.prefix(2)), id: \.self) { line in
+                ForEach(Array(set.lines.prefix(2).enumerated()), id: \.offset) { _, line in
                     Text(line).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if own {
@@ -749,7 +773,8 @@ private struct ComboCard: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 140), spacing: 10)], alignment: .leading, spacing: 10) {
                 ForEach(moves) { move in
-                    ManagedTile(move: move)
+                    // Keyed per card: two combos can hold the same tile.
+                    ManagedTile(move: move, key: "\(title)|\(move.id)")
                 }
             }
         }
@@ -765,10 +790,12 @@ private struct ManagedTile: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject private var state = ComboCreatorState.shared
     let move: Move
+    /// Which ⓘ is open: the card and the tile.
+    let key: String
 
     var body: some View {
         let hidden = store.isHidden(move.id)
-        let explaining = state.explained == move.id
+        let explaining = state.explained == key
         VStack(spacing: 3) {
             GestureArt(row: move.row, muted: true)
                 .frame(height: 44)
@@ -798,7 +825,7 @@ private struct ManagedTile: View {
         }
         .overlay(alignment: .topLeading) {
             Button {
-                if !explaining { state.explained = move.id }
+                if !explaining { state.explained = key }
             } label: {
                 Image(systemName: "info")
                     .font(.system(size: 11, weight: .bold))
@@ -812,7 +839,7 @@ private struct ManagedTile: View {
             .accessibilityLabel("What this tile does")
             .popover(isPresented: Binding(
                 get: { explaining },
-                set: { open in if !open && state.explained == move.id { state.explained = nil } }
+                set: { open in if !open && state.explained == key { state.explained = nil } }
             ), arrowEdge: .bottom) {
                 MoveExplanation(row: move.row, move: move)
                     .environmentObject(store)
