@@ -5,6 +5,7 @@ From 0.1.0, the first public release, versions follow [semantic versioning](http
 
 ## 0.3.0 — 2026-12-11
 
+- **Menu bar menu backdrop:** behind the glass, what's on screen is blurred and greyed with a soft gradient that fades out at the sides and below, like macOS's own Control Center.
 - **Glass like Control Center:** the menu bar menu, the volume slider, notifications and the window switcher use light glass (it bends the colours behind it at its edges and has lit rims) over a grey tint (Control Center's middle grey over a white window) with white text and icons, the same in light and dark mode, so they look alike over a white window and over a photo. A row or group that's on shows a white circle behind its gesture, like Wi-Fi in Control Center, instead of turning into a white tile; a gesture that's off is drawn in pure white on the glass, not faint grey.
 - **Tidier gesture lists:** an action's own settings (like "Minimize the window under the pointer" or a slider's speed) are folded away behind a gear next to the action; click it to show or hide them. A shortcut to record or an app to choose stays in view, since the action needs it.
 - **Menu bar:** the Advanced mode button is gone from the menu; switch Advanced mode on or off in General.

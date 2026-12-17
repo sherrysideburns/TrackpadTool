@@ -119,6 +119,10 @@ final class GlassMenuController {
         NSSize(width: listWidth + glassMargin * 2, height: advanced ? 800 : 740)
     }
 
+    /// Room around the menu for the blurred grey backdrop to fade out in,
+    /// like macOS's own Control Center (left, right and below).
+    static let backdrop: CGFloat = 90
+
     private var window: GlassMenuWindow?
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -142,7 +146,8 @@ final class GlassMenuController {
         x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
         // The glass starts 24 pt into the window; keep it just under the menu bar.
         let y = anchor.minY - size.height + 18
-        w.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        let b = Self.backdrop
+        w.setFrame(NSRect(x: x - b, y: y - b, width: size.width + b * 2, height: size.height + b), display: true)
         closeToken += 1
         let state = GlassMenuState.shared
         state.explained = nil
@@ -249,6 +254,25 @@ struct GlassMenuView: View {
     @Namespace private var glass
 
     var body: some View {
+        let size = GlassMenuController.size(advanced: state.advanced)
+        let b = GlassMenuController.backdrop
+        ZStack(alignment: .top) {
+            // Behind the glass: what's on screen, blurred and greyed, fading
+            // out at the sides and below, like macOS's own Control Center.
+            MenuBackdrop(fade: b)
+                .opacity(state.isShown ? 1 : 0)
+                .animation(.easeOut(duration: state.isShown ? 0.3 : 0.2), value: state.isShown)
+            menu
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .padding(.horizontal, b)
+                .padding(.bottom, b)
+        }
+        .frame(width: size.width + b * 2, height: size.height + b, alignment: .top)
+        // A click on the empty space around the glass closes the menu.
+        .background(Color.white.opacity(0.001).onTapGesture { GlassMenuController.shared.close() })
+    }
+
+    private var menu: some View {
         VStack(spacing: 0) {
             // In Advanced mode the top bar, the scrolling rows and the
             // buttons each get their own glass layer, side by side: glass
@@ -264,10 +288,6 @@ struct GlassMenuView: View {
             Spacer(minLength: 0)
         }
         .padding(glassMargin)
-        .frame(width: GlassMenuController.size(advanced: state.advanced).width,
-               height: GlassMenuController.size(advanced: state.advanced).height, alignment: .top)
-        // A click on the empty space around the glass closes the menu.
-        .background(Color.white.opacity(0.001).onTapGesture { GlassMenuController.shared.close() })
     }
 
     @ViewBuilder
@@ -950,3 +970,78 @@ private struct GlassSetMenu: View {
         .help("Load a set for \(row.title.lowercased())")
     }
 }
+
+/// The blurred, greyed backdrop behind the glass menu: an NSVisualEffectView
+/// that blurs what's behind the window, plus a grey gradient, both fading out
+/// over `fade` points at the sides and below (no hard edge).
+private struct MenuBackdrop: View {
+    let fade: CGFloat
+
+    var body: some View {
+        ZStack {
+            BackdropBlur(fade: fade)
+            // Grey, a little darker at the top, like Control Center's backdrop.
+            LinearGradient(colors: [Color.black.opacity(0.28), Color.black.opacity(0.12)],
+                           startPoint: .top, endPoint: .bottom)
+                .mask(
+                    Rectangle()
+                        .padding(.horizontal, fade * 0.55)
+                        .padding(.bottom, fade * 0.55)
+                        .blur(radius: fade * 0.4)
+                )
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What's behind the window, blurred, with soft edges.
+private struct BackdropBlur: NSViewRepresentable {
+    let fade: CGFloat
+
+    func makeNSView(context: Context) -> FadingBlurView {
+        let v = FadingBlurView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.fade = fade
+        return v
+    }
+
+    func updateNSView(_ v: FadingBlurView, context: Context) {
+        v.fade = fade
+    }
+}
+
+final class FadingBlurView: NSVisualEffectView {
+    var fade: CGFloat = 90 { didSet { if fade != oldValue { needsLayout = true } } }
+    private var maskSize: NSSize = .zero
+
+    override func layout() {
+        super.layout()
+        guard bounds.size != maskSize, bounds.width > 0, bounds.height > 0 else { return }
+        maskSize = bounds.size
+        maskImage = Self.mask(size: bounds.size, fade: fade)
+    }
+
+    /// Opaque where the menu is, fading to clear at the sides and bottom.
+    /// (A soft-edged rectangle drawn as a shadow: the shape itself is moved
+    /// far off the image, only its blurred shadow lands inside.)
+    private static func mask(size: NSSize, fade: CGFloat) -> NSImage? {
+        // Drawn in a plain bitmap at 1 point = 1 pixel, so the shadow's offset
+        // and the shape's offset are in the same units (a mask is soft anyway).
+        let w = Int(size.width.rounded(.up)), h = Int(size.height.rounded(.up))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let inner = CGRect(x: fade * 0.55, y: fade * 0.55,
+                           width: CGFloat(w) - fade * 1.1, height: CGFloat(h) - fade * 0.55 + fade)
+        let far: CGFloat = 20_000
+        ctx.setShadow(offset: CGSize(width: 0, height: -far), blur: fade * 0.9, color: CGColor(gray: 0, alpha: 1))
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(inner.offsetBy(dx: 0, dy: far))
+        guard let image = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: image, size: size)
+    }
+}
+
