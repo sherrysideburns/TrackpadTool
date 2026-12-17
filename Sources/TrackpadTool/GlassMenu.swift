@@ -369,23 +369,43 @@ struct GlassMenuView: View {
             }
             .help("Previous combo")
             .accessibilityLabel("Previous combo")
-            VStack(spacing: 1) {
-                let name = index.map { combos[$0].name } ?? "Your own"
-                ZStack {
-                    Text(name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .id(name)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: state.comboStep > 0 ? .trailing : .leading).combined(with: .opacity),
-                            removal: .move(edge: state.comboStep > 0 ? .leading : .trailing).combined(with: .opacity)))
+            // The name is also a menu with every combo: built in, yours, imported.
+            let groups = store.comboGroups
+            Menu {
+                ForEach(groups) { group in
+                    Section(group.title) {
+                        ForEach(group.combos) { combo in
+                            Button((combo.id == index.map { combos[$0].id } ? "✓ " : "") + combo.name) {
+                                let target = combos.firstIndex { $0.id == combo.id } ?? 0
+                                load(combo, direction: target >= (index ?? -1) ? 1 : -1)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                VStack(spacing: 1) {
+                    let name = index.map { combos[$0].name } ?? "Your own"
+                    ZStack {
+                        Text(name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .id(name)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: state.comboStep > 0 ? .trailing : .leading).combined(with: .opacity),
+                                removal: .move(edge: state.comboStep > 0 ? .leading : .trailing).combined(with: .opacity)))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    Text("Combo").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
-                .clipped()
-                Text("Combo").font(.system(size: 11)).foregroundStyle(.secondary)
+                .contentShape(Rectangle())
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .frame(maxWidth: .infinity)
+            .help("Pick a combo")
             Button { step(1) } label: {
                 Image(systemName: "forward.fill").frame(width: 30, height: 30).contentShape(Rectangle())
             }
@@ -515,7 +535,13 @@ struct GlassMenuView: View {
         let combos = store.allCombos
         guard !combos.isEmpty else { return }
         let i = store.currentComboIndex(in: combos) ?? (delta > 0 ? -1 : 0)
-        let combo = combos[(i + delta + combos.count) % combos.count]
+        load(combos[(i + delta + combos.count) % combos.count], direction: delta)
+    }
+
+    /// Loads a combo with the rows sliding in and out; `direction` is the
+    /// way the name slides.
+    private func load(_ combo: ReadyCombo, direction delta: Int) {
+        guard state.animating.isEmpty else { return }
         guard store.confirmLoad(combo, aboveMenus: true) else { return }
         state.comboStep = delta
         let enabled = store.settings.enabled
@@ -549,15 +575,11 @@ extension View {
 
 extension SettingsStore {
     /// The ready combo the current setup matches, if any.
+    /// The combo in use. Yours first: a combo of your own can hold the
+    /// same actions as a built-in one, and then shows by your name.
     func currentComboIndex(in combos: [ReadyCombo]) -> Int? {
-        combos.firstIndex { combo in
-            MoveRow.main.allSatisfy { row in
-                if let id = combo.moves[row] {
-                    return comboRowIsOn(row) && currentMove(row)?.id == id
-                }
-                return !comboRowIsOn(row)
-            }
-        }
+        combos.firstIndex { $0.source != nil && comboMatches($0) }
+            ?? combos.firstIndex { $0.source == nil && comboMatches($0) }
     }
 }
 

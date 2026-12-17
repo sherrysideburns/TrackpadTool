@@ -362,6 +362,26 @@ extension SettingsStore {
         settings.comboChoices[row.rawValue].flatMap(findMove)
     }
 
+    /// Whether your setup is this combo: every row it has does what its
+    /// tile does (compared by action, not by tile, since a tile of your own
+    /// can hold the same actions as a built-in one), and its other rows of
+    /// the Combos page are off.
+    func comboMatches(_ combo: ReadyCombo) -> Bool {
+        for row in MoveRow.main {
+            if let id = combo.moves[row] {
+                guard comboRowIsOn(row), let move = findMove(id), matches(move) else { return false }
+            } else if comboRowIsOn(row) {
+                return false
+            }
+        }
+        for row in MoveRow.extras {
+            if let id = combo.moves[row] {
+                guard let move = findMove(id), matches(move) else { return false }
+            }
+        }
+        return true
+    }
+
     private func matches(_ move: Move) -> Bool {
         move.row.gestures.allSatisfy { g in
             let c = settings.bindings[g.key] ?? .macDefault
