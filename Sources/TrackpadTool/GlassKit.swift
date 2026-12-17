@@ -38,9 +38,11 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             // The system handles Reduce Transparency and Increase Contrast here.
-            inside(content)
-                .glassEffect(glass, in: shape)
-                .background(shape.fill(Color.black.opacity(dim)))
+            panelScheme(
+                inside(content)
+                    .glassEffect(glass, in: shape)
+                    .background(shape.fill(Color.black.opacity(look == .clear ? dimming : 0)))
+            )
         } else {
             fallback(content)
         }
@@ -49,17 +51,12 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
         #endif
     }
 
-    /// `.panel`: light glass (it bends the colours behind it most and has lit
-    /// rims) over a light grey tint, with white content, like Control Center.
-    private var dim: Double {
-        switch look {
-        case .clear: return dimming
-        // Control Center's tone over a white window is a middle grey: the
-        // light glass brightens what's under it, so the tint has to be strong
-        // enough to keep white text readable there (0.2 was milky white).
-        case .panel: return 0.4
-        case .regular: return 0
-        }
+    /// `.panel` is Control Center's glass: dark glass, which keeps the colours
+    /// behind it (darkened and frosted; a grey tint over light glass made them
+    /// dull), with white content, in light and dark mode alike.
+    @ViewBuilder
+    private func panelScheme<V: View>(_ view: V) -> some View {
+        if look == .panel { view.environment(\.colorScheme, .dark) } else { view }
     }
 
     @ViewBuilder
@@ -162,6 +159,8 @@ func prepareGlassPanel(_ p: NSPanel) {
     p.backgroundColor = .clear
     p.isOpaque = false
     p.hasShadow = false
+    // Control Center's glass is dark glass in light and dark mode alike.
+    p.appearance = NSAppearance(named: .darkAqua)
 }
 
 /// Room around glass for its shadow and flex.
