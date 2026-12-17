@@ -206,6 +206,38 @@ extension SettingsStore {
 
     // MARK: Loading a ready combo
 
+    struct ComboGroup: Identifiable {
+        let title: String
+        let combos: [ReadyCombo]
+        var id: String { title }
+    }
+
+    /// The combos for a "Load a combo" menu, in groups.
+    var comboGroups: [ComboGroup] {
+        let all = allCombos
+        return [ComboGroup(title: "Built in", combos: all.filter { $0.source == nil }),
+                ComboGroup(title: "Yours", combos: all.filter { $0.source == .mine }),
+                ComboGroup(title: "Imported", combos: all.filter { $0.source == .imported })]
+            .filter { !$0.combos.isEmpty }
+    }
+
+    /// Every combo to load: built in first, then yours and imported.
+    var allCombos: [ReadyCombo] {
+        MoveCatalog.combos + settings.userCombos.compactMap { c in
+            var moves: [MoveRow: String] = [:]
+            for row in MoveRow.allCases {
+                if c.tiles[row.rawValue] != nil {
+                    moves[row] = "user.\(c.id).\(row.rawValue)"
+                } else if let id = c.picks?[row.rawValue], findMove(id) != nil {
+                    moves[row] = id
+                }
+            }
+            let keySet = comboShortcutSet(c)?.id
+            guard !moves.isEmpty || keySet != nil else { return nil }
+            return ReadyCombo(id: "user.\(c.id)", name: c.name, moves: moves, keySet: keySet, source: c.source)
+        }
+    }
+
     /// Asks before a ready combo replaces rows you set up by hand. True =
     /// go ahead. `aboveMenus`: from the glass menu, whose window sits above
     /// ordinary alerts.

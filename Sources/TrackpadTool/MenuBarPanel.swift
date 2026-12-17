@@ -108,17 +108,21 @@ struct MenuBarPanel: View {
 
     /// Without Advanced mode: the combo, one row per kind of gesture.
     private var comboList: some View {
-        let combos = MoveCatalog.combos
+        let groups = store.comboGroups
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Your combo").font(.system(size: 12, weight: .semibold))
                 Spacer()
                 Menu("Load a combo") {
-                    ForEach(combos) { combo in
-                        Button(combo.name) {
-                            guard store.confirmLoad(combo) else { return }
-                            store.applyCombo(combo)
-                            GlassHUD.shared.show(symbol: "square.grid.3x2", text: "Combo “\(combo.name)” loaded")
+                    ForEach(groups) { group in
+                        Section(group.title) {
+                            ForEach(group.combos) { combo in
+                                Button(combo.name) {
+                                    guard store.confirmLoad(combo) else { return }
+                                    store.applyCombo(combo)
+                                    GlassHUD.shared.show(symbol: "square.grid.3x2", text: "Combo “\(combo.name)” loaded")
+                                }
+                            }
                         }
                     }
                 }

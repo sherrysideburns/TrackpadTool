@@ -356,8 +356,8 @@ struct GlassMenuView: View {
 
     /// The ready combo in use, with back and forward to load another.
     private var comboBar: some View {
-        let combos = MoveCatalog.combos
-        let index = store.currentComboIndex
+        let combos = store.allCombos
+        let index = store.currentComboIndex(in: combos)
         return HStack(spacing: 6) {
             Button { step(-1) } label: {
                 Image(systemName: "backward.fill").frame(width: 30, height: 30).contentShape(Rectangle())
@@ -506,9 +506,9 @@ struct GlassMenuView: View {
     private func step(_ delta: Int) {
         // Not while rows are still moving (before asking anything).
         guard state.animating.isEmpty else { return }
-        let combos = MoveCatalog.combos
+        let combos = store.allCombos
         guard !combos.isEmpty else { return }
-        let i = store.currentComboIndex ?? (delta > 0 ? -1 : 0)
+        let i = store.currentComboIndex(in: combos) ?? (delta > 0 ? -1 : 0)
         let combo = combos[(i + delta + combos.count) % combos.count]
         guard store.confirmLoad(combo, aboveMenus: true) else { return }
         state.comboStep = delta
@@ -543,8 +543,8 @@ extension View {
 
 extension SettingsStore {
     /// The ready combo the current setup matches, if any.
-    var currentComboIndex: Int? {
-        MoveCatalog.combos.firstIndex { combo in
+    func currentComboIndex(in combos: [ReadyCombo]) -> Int? {
+        combos.firstIndex { combo in
             MoveRow.main.allSatisfy { row in
                 if let id = combo.moves[row] {
                     return comboRowIsOn(row) && currentMove(row)?.id == id

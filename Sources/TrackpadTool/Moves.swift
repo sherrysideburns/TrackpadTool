@@ -150,7 +150,12 @@ struct Move: Identifiable {
 struct ReadyCombo: Identifiable {
     let id: String
     let name: String
+    /// Row → tile id (built in, or "user.<combo>.<row>" for your own).
     let moves: [MoveRow: String]
+    /// A shortcut set it loads too.
+    var keySet: String? = nil
+    /// nil = built in.
+    var source: UserCombo.Source? = nil
 }
 
 enum MoveCatalog {
@@ -407,14 +412,19 @@ extension SettingsStore {
     func applyCombo(_ combo: ReadyCombo) {
         var s = settings
         for row in MoveRow.main {
-            if let id = combo.moves[row], let move = MoveCatalog.move(id) {
+            if let id = combo.moves[row], let move = findMove(id) {
                 Self.write(move, into: &s)
             } else {
                 for g in row.gestures { s.bindings[g.key] = nil }
             }
             s.comboCustom[row.rawValue] = nil
         }
+        // TipTap, edge swipes and force press: only when the combo has them.
+        for row in MoveRow.extras {
+            if let id = combo.moves[row], let move = findMove(id) { Self.write(move, into: &s) }
+        }
         settings = s
+        if let id = combo.keySet, let set = findShortcutSet(id) { applyShortcutSet(set) }
         Log.breadcrumb("Combo loaded: \(combo.name)")
     }
 

@@ -105,9 +105,14 @@ struct CombosPane: View {
                     HStack {
                         Text("Your combo").font(.system(size: 15, weight: .semibold))
                         Spacer()
-                        Menu("Load a ready combo") {
-                            ForEach(MoveCatalog.combos) { combo in
-                                Button(combo.name) { load(combo) }
+                        let groups = store.comboGroups
+                        Menu("Load a combo") {
+                            ForEach(groups) { group in
+                                Section(group.title) {
+                                    ForEach(group.combos) { combo in
+                                        Button(combo.name) { load(combo) }
+                                    }
+                                }
                             }
                         }
                         .fixedSize()
