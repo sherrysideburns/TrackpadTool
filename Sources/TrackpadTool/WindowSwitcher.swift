@@ -195,7 +195,7 @@ struct SwitcherView: View {
                         // One highlight that glides from app to app.
                         if selected {
                             RoundedRectangle(cornerRadius: tile * 0.22, style: .continuous)
-                                .fill(Color.white.opacity(0.22))
+                                .fill(Color.primary.opacity(0.12))
                                 .matchedGeometryEffect(id: "highlight", in: highlight)
                         }
                         if let icon = item.icon {
@@ -207,7 +207,7 @@ struct SwitcherView: View {
                     .frame(width: tile, height: tile)
                     Text(item.appName)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                         .fixedSize()
                         .frame(width: tile, height: WindowSwitcher.nameHeight - 6)
@@ -220,7 +220,6 @@ struct SwitcherView: View {
         .glassSurface(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .padding(glassMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.colorScheme, .dark)
     }
 }
 

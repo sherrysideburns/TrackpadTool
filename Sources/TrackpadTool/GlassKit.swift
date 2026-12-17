@@ -131,13 +131,14 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// Sets up a floating panel for glass: transparent, no window shadow (the
-/// glass draws its own), and the dark appearance of Control Center.
+/// Sets up a floating panel for glass: transparent and no window shadow
+/// (the glass draws its own). It follows the Mac's light or dark look, like
+/// Control Center: light glass shows the colours behind it bending at its
+/// edges and the light on its rims best.
 func prepareGlassPanel(_ p: NSPanel) {
     p.backgroundColor = .clear
     p.isOpaque = false
     p.hasShadow = false
-    p.appearance = NSAppearance(named: .darkAqua)
 }
 
 /// Room around glass for its shadow and flex.

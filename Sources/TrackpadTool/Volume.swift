@@ -298,7 +298,7 @@ final class VolumeHUD {
         prepareGlassPanel(p)
         p.ignoresMouseEvents = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        p.contentView = NSHostingView(rootView: VolumeHUDView(model: model).environment(\.colorScheme, .dark))
+        p.contentView = NSHostingView(rootView: VolumeHUDView(model: model))
         panel = p
         return p
     }
@@ -347,7 +347,7 @@ private struct VolumeHUDView: View {
                             let thumb: CGFloat = 16
                             let x = (geo.size.width - thumb) * level
                             ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.25))
+                                Capsule().fill(Color.primary.opacity(0.18))
                                     .frame(height: 5)
                                 Capsule().fill(Color.white)
                                     .frame(width: x + thumb / 2, height: 5)

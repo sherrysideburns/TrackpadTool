@@ -197,13 +197,11 @@ final class GlassMenuController {
         w.hidesOnDeactivate = false
         w.isReleasedWhenClosed = false
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        // Like Control Center: dark glass with light text in light and dark
-        // mode. Light-mode glass over a white window looks milky white.
-        w.appearance = NSAppearance(named: .darkAqua)
+        // Like Control Center: follows the Mac's light or dark look. Light
+        // glass shows the refraction at its edges and its lit rims best.
         w.contentView = NSHostingView(rootView:
             GlassMenuView(status: status, openSettings: openSettings)
-                .environmentObject(SettingsStore.shared)
-                .environment(\.colorScheme, .dark))
+                .environmentObject(SettingsStore.shared))
         return w
     }
 
@@ -781,7 +779,7 @@ private struct GlassComboRow: View {
             .frame(height: 34)
             .background(
                 ZStack {
-                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(Color.primary.opacity(0.08))
                     if selected {
                         Capsule().fill(Color.white)
                             .matchedGeometryEffect(id: "selected", in: selection)

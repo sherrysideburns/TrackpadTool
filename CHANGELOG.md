@@ -5,6 +5,7 @@ From 0.1.0, the first public release, versions follow [semantic versioning](http
 
 ## 0.3.0 — 2026-12-11
 
+- **Glass follows your Mac's look:** the menu bar menu, the volume slider, notifications and the window switcher use light glass in light mode and dark glass in dark mode, like Control Center, instead of always dark. Light glass shows the colours behind it bending at its edges and the light on its top and bottom rims much more.
 - **Tidier gesture lists:** an action's own settings (like "Minimize the window under the pointer" or a slider's speed) are folded away behind a gear next to the action; click it to show or hide them. A shortcut to record or an app to choose stays in view, since the action needs it.
 - **Menu bar:** the Advanced mode button is gone from the menu; switch Advanced mode on or off in General.
 - **Lighter on memory:** TrackpadTool now keeps as little as possible in memory while it waits in the menu bar. The Settings window, the menu bar menu (glass and the older dropdown), the volume slider, notifications and the window switcher are only made when they appear, and let go a while after they close (Settings after two minutes, the menu after one, the others after 30 seconds). Only the page you're on is built. The Combos page also builds only what you can see (the rest when you scroll to it) and checks your macOS trackpad settings just after it appears, and gesture pictures only redraw when what they show changes.

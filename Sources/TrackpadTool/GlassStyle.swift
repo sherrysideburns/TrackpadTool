@@ -81,7 +81,7 @@ final class GlassHUD {
         prepareGlassPanel(p)
         p.ignoresMouseEvents = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        p.contentView = NSHostingView(rootView: HUDView(model: model).environment(\.colorScheme, .dark))
+        p.contentView = NSHostingView(rootView: HUDView(model: model))
         panel = p
         return p
     }
