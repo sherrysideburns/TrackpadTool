@@ -332,11 +332,6 @@ struct GlassMenuView: View {
                         GlassMenuController.shared.close()
                         (NSApp.delegate as? AppDelegate)?.showCalibration()
                     }
-                    roundButton("Advanced mode", symbol: "slider.horizontal.3", id: "advanced") {
-                        GlassMenuController.shared.close()
-                        store.settings.advancedMode = true
-                        openSettings()
-                    }
                     roundButton("Quit TrackpadTool", symbol: "power", id: "quit") { NSApp.terminate(nil) }
                 }
             }

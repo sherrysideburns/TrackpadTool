@@ -267,8 +267,15 @@ struct PaneHeader: View {
 
 // MARK: - Gestures
 
+/// Which gestures have their action's settings unfolded (the gear).
+final class ActionSettingsOpen: ObservableObject {
+    static let shared = ActionSettingsOpen()
+    @Published var gestures: Set<String> = []
+}
+
 struct GestureRow: View {
     @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var open = ActionSettingsOpen.shared
     let gesture: Gesture
     /// nil = editing "all apps".
     let app: String?
@@ -290,6 +297,7 @@ struct GestureRow: View {
                         .frame(width: 18)
                     Text(gesture.title).font(.system(size: 12.5))
                     Spacer(minLength: 6)
+                    if let kind = editable?.kind, kind.hasOptions { gear(kind) }
                     ActionMenu(gesture: gesture,
                                current: app != nil && stored == nil ? nil : shown.kind,
                                inheritTitle: app == nil ? nil : "\(inheritName) (\(global.kind.title))",
@@ -298,10 +306,13 @@ struct GestureRow: View {
                 }
             } else {
             LabeledContent {
-                ActionMenu(gesture: gesture,
-                           current: app != nil && stored == nil ? nil : (stored ?? global).kind,
-                           inheritTitle: app == nil ? nil : "\(inheritName) (\(global.kind.title))",
-                           onSelect: select)
+                HStack(spacing: 6) {
+                    if let kind = editable?.kind, kind.hasOptions { gear(kind) }
+                    ActionMenu(gesture: gesture,
+                               current: app != nil && stored == nil ? nil : (stored ?? global).kind,
+                               inheritTitle: app == nil ? nil : "\(inheritName) (\(global.kind.title))",
+                               onSelect: select)
+                }
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
@@ -331,11 +342,33 @@ struct GestureRow: View {
                 }
                 .padding(.leading, 28)
             }
-            if let kind = editable?.kind, kind.hasOptions {
+            // The action's own settings (like minimizing the window under
+            // the pointer, or a slider's speed): folded away behind the gear.
+            if let kind = editable?.kind, kind.hasOptions, open.gestures.contains(gesture.key) {
                 ActionOptions(kind: kind)
                     .padding(.leading, 28)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+
+    /// Shows or hides the action's settings.
+    private func gear(_ kind: ActionKind) -> some View {
+        let shown = open.gestures.contains(gesture.key)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if shown { open.gestures.remove(gesture.key) } else { open.gestures.insert(gesture.key) }
+            }
+        } label: {
+            Image(systemName: shown ? "gearshape.fill" : "gearshape")
+                .font(.system(size: compact ? 12 : 13))
+                .foregroundStyle(shown ? Color.accentColor : Color.secondary)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(shown ? "Hide the settings of \(kind.title)" : "Settings of \(kind.title)")
+        .accessibilityLabel(shown ? "Hide settings" : "Show settings")
     }
 
     private var inheritName: String {
