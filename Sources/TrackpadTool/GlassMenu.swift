@@ -25,13 +25,15 @@ final class GlassMenuState: ObservableObject {
     /// Advanced mode: one glass panel with every gesture instead of tiles.
     @Published var advanced = false
     /// Rows in the middle of switching on or off.
-    @Published var animating: Set<MoveRow> = []
+    /// Keyed by a row's rawValue, or "group." + a gesture group's rawValue
+    /// (TipTap, edge swipes, force press), so they share one motion.
+    @Published var animating: Set<String> = []
     /// While animating: whether the row's tiles are shown at all.
-    @Published var visual: [MoveRow: Bool] = [:]
+    @Published var visual: [String: Bool] = [:]
     /// While animating: tiles slid out of the button (else still under it).
-    @Published var out: Set<MoveRow> = []
+    @Published var out: Set<String> = []
     /// While animating: the tile names are visible.
-    @Published var named: Set<MoveRow> = []
+    @Published var named: Set<String> = []
     /// Direction of the last combo step, for the name's slide.
     @Published var comboStep = 1
 
@@ -43,7 +45,7 @@ final class GlassMenuState: ObservableObject {
     }
 
     /// Puts a row's tiles right under its button, unseen, ready to slide out.
-    func tuck(_ row: MoveRow) {
+    func tuck(_ row: String) {
         animating.insert(row)
         out.remove(row)
         named.remove(row)
@@ -52,7 +54,7 @@ final class GlassMenuState: ObservableObject {
 
     /// The tiles slide out from under the button in one spring (about
     /// 0.5 s); the names fade in on the way. `commit` runs at the end.
-    func slideOut(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true,
+    func slideOut(_ row: String, after delay: Double = 0, autoFinish: Bool = true,
                   commit: (() -> Void)? = nil) {
         tuck(row)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.001) {
@@ -67,7 +69,7 @@ final class GlassMenuState: ObservableObject {
 
     /// The same motion back, faster (about 0.3 s): names first, then the
     /// tiles slide under the button.
-    func slideIn(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true,
+    func slideIn(_ row: String, after delay: Double = 0, autoFinish: Bool = true,
                  commit: (() -> Void)? = nil) {
         animating.insert(row)
         out.insert(row)
@@ -84,12 +86,24 @@ final class GlassMenuState: ObservableObject {
         }
     }
 
-    func finish(_ row: MoveRow) {
+    func finish(_ row: String) {
         animating.remove(row)
         visual[row] = nil
         out.remove(row)
         named.remove(row)
     }
+
+    // A row's key is its rawValue.
+    func tuck(_ row: MoveRow) { tuck(row.rawValue) }
+    func slideOut(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true, commit: (() -> Void)? = nil) {
+        slideOut(row.rawValue, after: delay, autoFinish: autoFinish, commit: commit)
+    }
+    func slideIn(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true, commit: (() -> Void)? = nil) {
+        slideIn(row.rawValue, after: delay, autoFinish: autoFinish, commit: commit)
+    }
+    func finish(_ row: MoveRow) { finish(row.rawValue) }
+
+    static func key(_ group: GestureGroup) -> String { "group." + group.rawValue }
 }
 
 private final class GlassMenuWindow: NSPanel {
@@ -358,59 +372,11 @@ struct GlassMenuView: View {
         GlassMenuController.size(advanced: true).height - glassMargin * 2 - unit - 44 - gap * 2
     }
 
-    /// A gesture group without tiles (TipTap, edges, force press): its
-    /// picture is a switch like a row's button (lit white when on), and when
-    /// on its gestures come out of it on a bubble beside it.
+    /// A gesture group without tiles (TipTap, edges, force press): a
+    /// button and a bubble with the same motion as the rows.
     private func gestureGlass(_ group: GestureGroup, _ gestures: [Gesture]) -> some View {
-        let on = store.groupIsOn(group) && store.settings.enabled
-        return HStack(alignment: .top, spacing: gap) {
-            Button {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
-                    store.setGroup(group, on: !store.groupIsOn(group))
-                }
-            } label: {
-                GestureArt(gestures.first ?? .threeClick, muted: !on)
-                    .padding(14)
-                    .frame(width: 76, height: 76)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.white)
-                        .padding(4)
-                        .opacity(on ? 1 : 0))
-                    .opacity(state.contentShown ? (on ? 1 : 0.6) : 0)
-                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .menuGlass(interactive: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .glassEntrance(materialize: true)
-            .help(on ? "\(group.title): on. Click to leave these gestures to macOS"
-                     : "\(group.title): off. Click to switch on")
-            .accessibilityLabel(group.title)
-            .accessibilityValue(on ? "On" : "Off")
-            if on {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(group.title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 12)
-                        .padding(.top, 8)
-                    ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
-                        if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
-                        MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
-                            .padding(.horizontal, 4)
-                    }
-                }
-                .padding(.vertical, 4)
-                .frame(width: listWidth - 76 - gap, alignment: .leading)
-                .frame(minHeight: 76, alignment: .top)
-                .opacity(state.contentShown ? 1 : 0)
-                .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                // Comes out from under the button, like a row's bubble.
-                .transition(.asymmetric(
-                    insertion: .scale(scale: 0.2, anchor: .leading).combined(with: .offset(x: -(76 + gap))).combined(with: .opacity),
-                    removal: .scale(scale: 0.2, anchor: .leading).combined(with: .offset(x: -(76 + gap))).combined(with: .opacity)))
-            }
-        }
-        .frame(width: listWidth, alignment: .leading)
+        GlassGroupRow(group: group, gestures: gestures, contentShown: state.contentShown,
+                      glass: glass, openSettings: openSettings)
     }
 
     /// The ready combo in use, with back and forward to load another.
@@ -667,25 +633,30 @@ struct GlassMenuView: View {
     /// Pausing: every row's tiles slide back under their button, one after
     /// the other. Turning back on: they slide out again, one after the other.
     private func toggleGestures() {
-        let rows = MoveRow.allCases.filter { store.comboRowIsOn($0) }
-        guard state.animating.isEmpty, !rows.isEmpty else {
+        // The rows that are on, and in Advanced mode the groups that are on
+        // (TipTap, edge swipes, force press), all in one wave.
+        var keys = MoveRow.allCases.filter { store.comboRowIsOn($0) }.map(\.rawValue)
+        if state.advanced {
+            keys += extraGroups.filter { store.groupIsOn($0) }.map(GlassMenuState.key)
+        }
+        guard state.animating.isEmpty, !keys.isEmpty else {
             withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled.toggle() }
             return
         }
         let stagger = 0.04
         if store.settings.enabled {
-            for (i, row) in rows.enumerated() {
-                state.slideIn(row, after: Double(i) * stagger, autoFinish: false)
+            for (i, key) in keys.enumerated() {
+                state.slideIn(key, after: Double(i) * stagger, autoFinish: false)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + Double(rows.count - 1) * stagger) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + Double(keys.count - 1) * stagger) {
                 withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled = false }
-                rows.forEach(state.finish)
+                keys.forEach { state.finish($0) }
             }
         } else {
-            rows.forEach(state.tuck)
+            keys.forEach { state.tuck($0) }
             withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled = true }
-            for (i, row) in rows.enumerated() {
-                state.slideOut(row, after: Double(i) * stagger)
+            for (i, key) in keys.enumerated() {
+                state.slideOut(key, after: Double(i) * stagger)
             }
         }
     }
@@ -914,12 +885,13 @@ private struct GlassComboRow: View {
 
     var body: some View {
         let storedOn = store.comboRowIsOn(row) && store.settings.enabled
-        let animating = state.animating.contains(row)
-        let shown = animating ? (state.visual[row] ?? false) : storedOn
-        let isOut = !animating || state.out.contains(row)
-        let named = !animating || state.named.contains(row)
+        let key = row.rawValue
+        let animating = state.animating.contains(key)
+        let shown = animating ? (state.visual[key] ?? false) : storedOn
+        let isOut = !animating || state.out.contains(key)
+        let named = !animating || state.named.contains(key)
         // The button is lit while its tiles are out.
-        let lit = animating ? state.out.contains(row) : storedOn
+        let lit = animating ? state.out.contains(key) : storedOn
         let current = store.currentMove(row)
         let chosen = store.comboRowIsOn(row) ? current : store.rememberedMove(row)
         let moves = store.visibleTiles(for: row, keeping: chosen?.id)
@@ -1060,13 +1032,13 @@ private struct GlassComboRow: View {
 
     private func switchOn() {
         guard store.settings.enabled else { store.setComboRow(row, on: true); return }
-        guard !state.animating.contains(row) else { return }
+        guard !state.animating.contains(row.rawValue) else { return }
         state.slideOut(row) { store.setComboRow(row, on: true) }
     }
 
     private func switchOff() {
         guard store.settings.enabled else { store.setComboRow(row, on: false); return }
-        guard !state.animating.contains(row) else { return }
+        guard !state.animating.contains(row.rawValue) else { return }
         state.slideIn(row) { store.setComboRow(row, on: false) }
     }
 
@@ -1119,5 +1091,111 @@ struct GlassPress: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.spring(response: 0.22, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+/// A gesture group without tiles (TipTap, edge swipes, force press) in
+/// Advanced mode: its picture is the button, lit white when on, and its
+/// gestures slide out from under it on a bubble, in exactly the motion of a
+/// row (GlassComboRow), sharing GlassMenuState's slide state.
+private struct GlassGroupRow: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = GlassMenuState.shared
+    let group: GestureGroup
+    let gestures: [Gesture]
+    let contentShown: Bool
+    let glass: Namespace.ID
+    let openSettings: () -> Void
+
+    private static let button: CGFloat = 76
+    private static var bubbleWidth: CGFloat { listWidth - button - gap }
+
+    private var key: String { GlassMenuState.key(group) }
+
+    private var bubbleHeight: CGFloat {
+        let setup = gestures.filter { g in
+            let c = store.globalConfig(for: g)
+            return (c.kind == .keyboardShortcut && c.shortcut == nil)
+                || (c.kind == .openApp && c.appPath == nil && c.appID == nil)
+        }.count
+        return max(Self.button, CGFloat(gestures.count) * 31 + CGFloat(setup) * 18 + 8 + 26)
+    }
+
+    var body: some View {
+        let storedOn = store.groupIsOn(group) && store.settings.enabled
+        let animating = state.animating.contains(key)
+        let shown = animating ? (state.visual[key] ?? false) : storedOn
+        let isOut = !animating || state.out.contains(key)
+        let named = !animating || state.named.contains(key)
+        let lit = animating ? state.out.contains(key) : storedOn
+        let height = bubbleHeight
+
+        ZStack(alignment: .topLeading) {
+            if shown {
+                list
+                    // Full size inside, so nothing reflows while it grows.
+                    .frame(width: Self.bubbleWidth, height: height, alignment: .topLeading)
+                    .opacity(contentShown && named ? 1 : 0)
+                    .frame(width: isOut ? Self.bubbleWidth : Self.button,
+                           height: isOut ? height : Self.button, alignment: .topLeading)
+                    .clipped()
+                    .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .glassEntrance(materialize: false)
+                    .glassMorph("tiles.\(key)", in: glass)
+                    // Starts right under the button, ends beside it.
+                    .offset(x: isOut ? Self.button + gap : 0)
+            }
+            Button {
+                if store.groupIsOn(group) && store.settings.enabled { switchOff() } else { switchOn() }
+            } label: {
+                GestureArt(gestures.first ?? .threeClick, muted: !lit)
+                    .padding(14)
+                    .frame(width: Self.button, height: Self.button)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white)
+                        .padding(4)
+                        .opacity(lit ? 1 : 0))
+                    .opacity(contentShown ? (lit ? 1 : 0.6) : 0)
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .menuGlass(interactive: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .glassEntrance(materialize: true)
+            .glassMorph("button.\(key)", in: glass)
+            .help(lit ? "\(group.title): on. Click to leave these gestures to macOS"
+                      : "\(group.title): off. Click to switch on")
+            .accessibilityLabel(group.title)
+            .accessibilityValue(lit ? "On" : "Off")
+        }
+        .frame(width: listWidth,
+               height: shown && isOut ? height : Self.button,
+               alignment: .topLeading)
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(group.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 12)
+                .padding(.top, 8)
+            ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
+                if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
+                MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
+                    .padding(.horizontal, 4)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func switchOn() {
+        guard store.settings.enabled else { store.setGroup(group, on: true); return }
+        guard !state.animating.contains(key) else { return }
+        state.slideOut(key) { store.setGroup(group, on: true) }
+    }
+
+    private func switchOff() {
+        guard !state.animating.contains(key) else { return }
+        state.slideIn(key) { store.setGroup(group, on: false) }
     }
 }
