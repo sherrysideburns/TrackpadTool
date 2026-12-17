@@ -246,10 +246,12 @@ struct GlassMenuView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GlassGroup(spacing: gap) {
+            // In Advanced mode the top bar, the scrolling rows and the
+            // buttons each get their own glass layer, side by side: glass
+            // layers inside each other stopped the rows from animating.
+            glassLayer(!state.advanced) {
                 if state.isShown {
                     VStack(spacing: gap) {
-                        // Advanced mode uses the same glass rows.
                         if !status.accessibilityTrusted { permissionNotice }
                         tilesOrPanel
                     }
@@ -265,6 +267,11 @@ struct GlassMenuView: View {
     }
 
     @ViewBuilder
+    private func glassLayer<C: View>(_ on: Bool, @ViewBuilder _ content: () -> C) -> some View {
+        if on { GlassGroup(spacing: gap) { content() } } else { content() }
+    }
+
+    @ViewBuilder
     private var tilesOrPanel: some View {
         comboRows
     }
@@ -275,9 +282,11 @@ struct GlassMenuView: View {
     /// switch, its tiles to pick right there) and the round buttons.
     private var comboRows: some View {
         VStack(spacing: gap) {
-            HStack(spacing: gap) {
-                header.frame(maxWidth: .infinity)
-                comboBar
+            glassLayer(state.advanced) {
+                HStack(spacing: gap) {
+                    header.frame(maxWidth: .infinity)
+                    comboBar
+                }
             }
             if state.advanced {
                 // Advanced mode: every gesture, on glass under its row.
@@ -315,18 +324,20 @@ struct GlassMenuView: View {
                     GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
                 }
             }
-            HStack(spacing: gap) {
-                roundButton("Settings", symbol: "gearshape", id: "settings") { openSettings() }
-                roundButton("Calibrate force press", symbol: "hand.point.up.braille", id: "calibrate") {
-                    GlassMenuController.shared.close()
-                    (NSApp.delegate as? AppDelegate)?.showCalibration()
+            glassLayer(state.advanced) {
+                HStack(spacing: gap) {
+                    roundButton("Settings", symbol: "gearshape", id: "settings") { openSettings() }
+                    roundButton("Calibrate force press", symbol: "hand.point.up.braille", id: "calibrate") {
+                        GlassMenuController.shared.close()
+                        (NSApp.delegate as? AppDelegate)?.showCalibration()
+                    }
+                    roundButton("Advanced mode", symbol: "slider.horizontal.3", id: "advanced") {
+                        GlassMenuController.shared.close()
+                        store.settings.advancedMode = true
+                        openSettings()
+                    }
+                    roundButton("Quit TrackpadTool", symbol: "power", id: "quit") { NSApp.terminate(nil) }
                 }
-                roundButton("Advanced mode", symbol: "slider.horizontal.3", id: "advanced") {
-                    GlassMenuController.shared.close()
-                    store.settings.advancedMode = true
-                    openSettings()
-                }
-                roundButton("Quit TrackpadTool", symbol: "power", id: "quit") { NSApp.terminate(nil) }
             }
         }
         .frame(width: listWidth)
