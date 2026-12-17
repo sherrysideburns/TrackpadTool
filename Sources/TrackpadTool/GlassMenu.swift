@@ -310,7 +310,7 @@ struct GlassMenuView: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     GlassGroup(spacing: gap) {
                     VStack(spacing: gap) {
-                        ForEach(MoveRow.allCases) { row in
+                        ForEach(MoveRow.main) { row in
                             GlassComboRow(row: row, contentShown: state.contentShown, glass: glass,
                                           settings: true, openSettings: openSettings)
                         }
@@ -334,7 +334,7 @@ struct GlassMenuView: View {
                 })
                 .padding(.horizontal, -glassMargin)
             } else {
-                ForEach(MoveRow.allCases) { row in
+                ForEach(MoveRow.main) { row in
                     GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
                 }
             }
@@ -357,7 +357,7 @@ struct GlassMenuView: View {
         .frame(width: listWidth)
     }
 
-    private var inRows: Set<Gesture> { Set(MoveRow.allCases.flatMap(\.gestures)) }
+    private var inRows: Set<Gesture> { Set(MoveRow.main.flatMap(\.gestures)) }
 
     /// Gesture groups with gestures that no row covers (TipTap, edges, force press).
     private var extraGroups: [GestureGroup] {
@@ -635,7 +635,7 @@ struct GlassMenuView: View {
     private func toggleGestures() {
         // The rows that are on, and in Advanced mode the groups that are on
         // (TipTap, edge swipes, force press), all in one wave.
-        var keys = MoveRow.allCases.filter { store.comboRowIsOn($0) }.map(\.rawValue)
+        var keys = MoveRow.main.filter { store.comboRowIsOn($0) }.map(\.rawValue)
         if state.advanced {
             keys += extraGroups.filter { store.groupIsOn($0) }.map(GlassMenuState.key)
         }
@@ -681,10 +681,10 @@ struct GlassMenuView: View {
         guard state.animating.isEmpty else { return }
         state.comboStep = delta
         let enabled = store.settings.enabled
-        let before = Set(MoveRow.allCases.filter { store.comboRowIsOn($0) })
-        let after = Set(MoveRow.allCases.filter { combo.moves[$0] != nil })
-        let goingOff = enabled ? MoveRow.allCases.filter { before.contains($0) && !after.contains($0) } : []
-        let comingOn = enabled ? MoveRow.allCases.filter { !before.contains($0) && after.contains($0) } : []
+        let before = Set(MoveRow.main.filter { store.comboRowIsOn($0) })
+        let after = Set(MoveRow.main.filter { combo.moves[$0] != nil })
+        let goingOff = enabled ? MoveRow.main.filter { before.contains($0) && !after.contains($0) } : []
+        let comingOn = enabled ? MoveRow.main.filter { !before.contains($0) && after.contains($0) } : []
         for row in goingOff { state.slideIn(row, autoFinish: false) }
         let wait = goingOff.isEmpty ? 0 : 0.3
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
@@ -705,6 +705,9 @@ struct GlassMenuView: View {
         case .threeClick: return "3-finger click"
         case .fourClick: return "4-finger click"
         case .corners: return "Corners"
+        case .tipTap: return "TipTap"
+        case .edgeSwipes: return "Edges"
+        case .forcePress: return "Force press"
         }
     }
 }
@@ -850,7 +853,7 @@ extension SettingsStore {
     /// The ready combo the current setup matches, if any.
     var currentComboIndex: Int? {
         MoveCatalog.combos.firstIndex { combo in
-            MoveRow.allCases.allSatisfy { row in
+            MoveRow.main.allSatisfy { row in
                 if let id = combo.moves[row] {
                     return comboRowIsOn(row) && currentMove(row)?.id == id
                 }
@@ -970,19 +973,7 @@ private struct GlassComboRow: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                Menu {
-                    ForEach(moves) { move in
-                        Button((move.id == current?.id ? "✓ " : "") + move.name) {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { store.applyMove(move) }
-                        }
-                    }
-                } label: {
-                    Text(current?.name ?? "Custom").font(.system(size: 11))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .controlSize(.small)
-                .help("Load a set for \(row.title.lowercased())")
+                GlassSetMenu(row: row)
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
@@ -1174,11 +1165,15 @@ private struct GlassGroupRow: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(group.title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 12)
-                .padding(.top, 8)
+            HStack(spacing: 4) {
+                Text(group.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if let row = MoveRow(group: group) { GlassSetMenu(row: row) }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
             ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
                 if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
                 MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
@@ -1197,5 +1192,33 @@ private struct GlassGroupRow: View {
     private func switchOff() {
         guard !state.animating.contains(key) else { return }
         state.slideIn(key) { store.setGroup(group, on: false) }
+    }
+}
+
+/// The small "Load a set" menu on a bubble: the row's sets in groups
+/// (built in, yours, imported), the same list as on the Combos page.
+private struct GlassSetMenu: View {
+    @EnvironmentObject var store: SettingsStore
+    let row: MoveRow
+
+    var body: some View {
+        let current = store.currentMove(row)
+        Menu {
+            ForEach(store.setGroups(for: row, keeping: current?.id), id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.moves) { move in
+                        Button((move.id == current?.id ? "✓ " : "") + move.name) {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { store.applyMove(move) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text(current?.name ?? "Custom").font(.system(size: 11))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .controlSize(.small)
+        .help("Load a set for \(row.title.lowercased())")
     }
 }

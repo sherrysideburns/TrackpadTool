@@ -22,6 +22,9 @@ struct UserCombo: Codable, Identifiable, Equatable {
     /// Row → id of a tile that already existed (ready-made or your own),
     /// picked for this combo on Combo creator. No new tile for those rows.
     var picks: [String: String]? = nil
+    /// Keyboard shortcuts this combo added (from the Shortcuts page); a
+    /// picked existing set is in `picks["shortcuts"]`.
+    var keys: [KeyBinding]? = nil
 
     var rows: [MoveRow] { MoveRow.allCases.filter { tiles[$0.rawValue] != nil } }
 
@@ -40,6 +43,51 @@ struct UserCombo: Codable, Identifiable, Equatable {
     var moves: [Move] { rows.compactMap(move) }
 }
 
+/// A set of keyboard shortcuts for the Shortcuts page: built in, your own
+/// or imported.
+struct ShortcutSet: Identifiable {
+    let id: String
+    let name: String
+    let summary: String
+    let symbol: String
+    let bindings: [KeyBinding]
+    /// The combo a set of your own or imported belongs to.
+    var comboID: String? = nil
+    var source: UserCombo.Source? = nil
+
+    /// "⌃⌥← Snap left half", one per shortcut.
+    var lines: [String] {
+        bindings.compactMap { k in
+            guard let sc = k.shortcut, k.action.kind != .macDefault else { return nil }
+            return "\(sc.display) \(k.action.readable.replacingOccurrences(of: "…", with: ""))"
+        }
+    }
+}
+
+enum ShortcutCatalog {
+    static let shortcutsKey = "shortcuts"
+
+    private static func key(_ code: UInt16, _ display: String, _ kind: ActionKind) -> KeyBinding {
+        // ⌃⌥ on every built-in shortcut: rarely used by apps.
+        let mods = CGEventFlags.maskControl.rawValue | CGEventFlags.maskAlternate.rawValue
+        return KeyBinding(shortcut: Shortcut(keyCode: code, modifiers: mods, display: "⌃⌥" + display),
+                          action: ActionConfig(kind: kind))
+    }
+
+    static let sets: [ShortcutSet] = [
+        ShortcutSet(id: "keys.snapping", name: "Snapping keys", summary: "⌃⌥ + arrows", symbol: "rectangle.split.2x1",
+                    bindings: [key(123, "←", .snapLeft), key(124, "→", .snapRight),
+                               key(126, "↑", .maximizeWindow), key(125, "↓", .restoreWindowSize),
+                               key(8, "C", .centerWindow)]),
+        ShortcutSet(id: "keys.windows", name: "Window keys", summary: "minimize, hide, desktop", symbol: "macwindow",
+                    bindings: [key(46, "M", .minimizeWindow), key(4, "H", .hideAllApps),
+                               key(2, "D", .showDesktop), key(15, "R", .restoreAllMinimized)]),
+        ShortcutSet(id: "keys.media", name: "Media keys", summary: "play, tracks, volume", symbol: "music.note",
+                    bindings: [key(49, "Space", .playPause), key(43, ",", .previousTrack), key(47, ".", .nextTrack),
+                               key(126, "↑", .volumeUp), key(125, "↓", .volumeDown)]),
+    ]
+}
+
 extension MoveRow {
     /// The part of a .tpt file this row belongs to.
     var part: ComboPart {
@@ -47,6 +95,9 @@ extension MoveRow {
         case .threeSwipes, .threeClick: return .threeFingers
         case .fourSwipes, .fourClick: return .fourFingers
         case .corners: return .cornerClicks
+        case .tipTap: return .tipTap
+        case .edgeSwipes: return .edgeSwipes
+        case .forcePress: return .forcePress
         }
     }
 
@@ -61,6 +112,15 @@ extension MoveRow {
         case .cornerTopRight: return "↗"
         case .cornerBottomLeft: return "↙"
         case .cornerBottomRight: return "↘"
+        case .tipTapLeft, .edgeLeft: return "←"
+        case .tipTapRight, .edgeRight: return "→"
+        case .edgeTop: return "↓"
+        case .edgeBottom: return "↑"
+        case .forcePress: return "Press"
+        case .forceTopLeft: return "Press ↖"
+        case .forceTopRight: return "Press ↗"
+        case .forceBottomLeft: return "Press ↙"
+        case .forceBottomRight: return "Press ↘"
         default: return "Click"
         }
     }
@@ -101,7 +161,7 @@ extension SettingsStore {
             let c = settings.bindings[g.key] ?? .macDefault
             guard c.kind != .macDefault else { return nil }
             let text = c.readable.replacingOccurrences(of: "…", with: "")
-            return row.kind == .click ? text : "\(row.mark(g)) \(text)"
+            return row.kind == .click && row.gestures.count == 1 ? text : "\(row.mark(g)) \(text)"
         }
     }
 
@@ -114,6 +174,13 @@ extension SettingsStore {
         }
     }
 
+    /// A combo's shortcut set: the one it added or the one it picked.
+    func comboShortcutSet(_ combo: UserCombo) -> ShortcutSet? {
+        if let keys = combo.keys, !keys.isEmpty { return findShortcutSet("user.\(combo.id).keys") }
+        if let id = combo.picks?[ShortcutCatalog.shortcutsKey] { return findShortcutSet(id) }
+        return nil
+    }
+
     /// The tile of your own or imported a Move belongs to can be deleted;
     /// ready-made tiles can't (only hidden).
     func canDelete(_ move: Move) -> Bool { move.comboID != nil }
@@ -124,7 +191,8 @@ extension SettingsStore {
         guard let cid = move.comboID, let i = settings.userCombos.firstIndex(where: { $0.id == cid }) else { return }
         var s = settings
         s.userCombos[i].tiles[move.row.rawValue] = nil
-        if s.userCombos[i].tiles.isEmpty && (s.userCombos[i].picks ?? [:]).isEmpty {
+        if s.userCombos[i].tiles.isEmpty && (s.userCombos[i].picks ?? [:]).isEmpty
+            && (s.userCombos[i].keys ?? []).isEmpty {
             s.userCombos.remove(at: i)
         }
         s.hiddenTiles.removeAll { $0 == move.id }
@@ -133,13 +201,111 @@ extension SettingsStore {
         Log.breadcrumb("Combo creator: deleted a tile")
     }
 
+    // MARK: Shortcut sets
+
+    /// Every shortcut set: built in first, then your own and imported.
+    func allShortcutSets() -> [ShortcutSet] {
+        ShortcutCatalog.sets + settings.userCombos.compactMap { c in
+            guard let keys = c.keys, !keys.isEmpty else { return nil }
+            return ShortcutSet(id: "user.\(c.id).keys", name: c.name,
+                               summary: c.source == .mine ? "your own" : "imported",
+                               symbol: c.source == .mine ? "person.crop.square" : "square.and.arrow.down",
+                               bindings: keys, comboID: c.id, source: c.source)
+        }
+    }
+
+    func findShortcutSet(_ id: String) -> ShortcutSet? { allShortcutSets().first { $0.id == id } }
+
+    /// Your keyboard shortcuts become the set's (they replace the ones you had).
+    func applyShortcutSet(_ set: ShortcutSet) {
+        var s = settings
+        s.keyShortcuts = set.bindings.map { KeyBinding(shortcut: $0.shortcut, action: $0.action) }
+        for k in set.bindings { if let m = k.action.kind.module { s.modules[m.rawValue] = true } }
+        settings = s
+        Log.breadcrumb("Shortcuts: loaded a set")
+    }
+
+    /// The set your shortcuts match now, if any.
+    var currentShortcutSet: ShortcutSet? {
+        let now = settings.keyShortcuts.filter { $0.shortcut != nil && $0.action.kind != .macDefault }
+        return allShortcutSets().first { set in
+            set.bindings.count == now.count && zip(set.bindings, now).allSatisfy {
+                $0.shortcut == $1.shortcut && $0.action == $1.action
+            }
+        }
+    }
+
+    /// Your shortcuts now, without empty ones.
+    var currentKeys: [KeyBinding] {
+        settings.keyShortcuts.filter { $0.shortcut != nil && $0.action.kind != .macDefault }
+    }
+
+    /// Saves your current shortcuts as a set of your own.
+    @discardableResult
+    func saveShortcutSet(named name: String) -> UserCombo? {
+        let keys = currentKeys
+        guard !keys.isEmpty else { return nil }
+        let combo = UserCombo(name: uniqueComboName(name), source: .mine, createdWith: Self.appVersion,
+                              tiles: [:], keys: keys)
+        var s = settings
+        s.userCombos.insert(combo, at: 0)
+        settings = s
+        Log.breadcrumb("Combo creator: saved a shortcut set")
+        return combo
+    }
+
+    func deleteShortcutSet(_ set: ShortcutSet) {
+        guard let cid = set.comboID, let i = settings.userCombos.firstIndex(where: { $0.id == cid }) else { return }
+        var s = settings
+        s.userCombos[i].keys = nil
+        if s.userCombos[i].tiles.isEmpty && (s.userCombos[i].picks ?? [:]).isEmpty
+            && (s.userCombos[i].keys ?? []).isEmpty { s.userCombos.remove(at: i) }
+        s.hiddenTiles.removeAll { $0 == set.id }
+        settings = s
+        Log.breadcrumb("Combo creator: deleted a shortcut set")
+    }
+
+    // MARK: Sets in a menu
+
+    /// A row's tiles for a "Load a set" menu, in groups: built in, yours,
+    /// imported. Hidden ones are left out, except the one in use.
+    func setGroups(for row: MoveRow, keeping chosen: String? = nil) -> [(title: String, moves: [Move])] {
+        let tiles = visibleTiles(for: row, keeping: chosen)
+        func source(_ m: Move) -> UserCombo.Source? {
+            guard let cid = m.comboID else { return nil }
+            return settings.userCombos.first { $0.id == cid }?.source
+        }
+        let groups: [(String, [Move])] = [
+            ("Built in", tiles.filter { $0.comboID == nil }),
+            ("Yours", tiles.filter { source($0) == .mine }),
+            ("Imported", tiles.filter { source($0) == .imported }),
+        ]
+        return groups.filter { !$0.1.isEmpty }.map { (title: $0.0, moves: $0.1) }
+    }
+
+    /// One row of your setup as a tile of your own, without a whole combo.
+    @discardableResult
+    func saveTile(_ row: MoveRow, named name: String) -> UserCombo? {
+        var raw: [String: ActionConfig] = [:]
+        for g in row.gestures { if let c = settings.bindings[g.key], c.kind != .macDefault { raw[g.key] = c } }
+        guard !raw.isEmpty else { return nil }
+        let combo = UserCombo(name: uniqueComboName(name), source: .mine, createdWith: Self.appVersion,
+                              tiles: [row.rawValue: raw])
+        var s = settings
+        s.userCombos.insert(combo, at: 0)
+        s.comboChoices[row.rawValue] = "user.\(combo.id).\(row.rawValue)"
+        settings = s
+        Log.breadcrumb("Combo creator: saved \(row.title) as a tile")
+        return combo
+    }
+
     // MARK: Saving, deleting
 
     /// Saves a combo from Combo creator: per row either your current setup
     /// ("setup", which becomes a new tile named after the combo) or a tile
     /// that already exists (its id).
     @discardableResult
-    func saveCombo(named name: String, picks: [MoveRow: String]) -> UserCombo? {
+    func saveCombo(named name: String, picks: [MoveRow: String], keyPick: String? = nil) -> UserCombo? {
         var tiles: [String: [String: ActionConfig]] = [:]
         var refs: [String: String] = [:]
         for row in MoveRow.allCases {
@@ -153,9 +319,17 @@ extension SettingsStore {
                 refs[row.rawValue] = pick
             }
         }
-        guard !tiles.isEmpty || !refs.isEmpty else { return nil }
+        var keys: [KeyBinding]? = nil
+        if let kp = keyPick {
+            if kp == "setup" {
+                if !currentKeys.isEmpty { keys = currentKeys }
+            } else if findShortcutSet(kp) != nil {
+                refs[ShortcutCatalog.shortcutsKey] = kp
+            }
+        }
+        guard !tiles.isEmpty || !refs.isEmpty || keys != nil else { return nil }
         let combo = UserCombo(name: uniqueComboName(name), source: .mine, createdWith: Self.appVersion,
-                              tiles: tiles, picks: refs.isEmpty ? nil : refs)
+                              tiles: tiles, picks: refs.isEmpty ? nil : refs, keys: keys)
         var s = settings
         s.userCombos.insert(combo, at: 0)
         // Rows saved from your setup now show the new tile as chosen.
@@ -250,14 +424,16 @@ extension SettingsStore {
             return "“\(url.lastPathComponent)” wasn’t imported. \(error.localizedDescription)"
         }
         let tiles = Self.tiles(from: file)
-        guard !tiles.isEmpty else {
+        let keys = (file.keyShortcuts ?? []).filter { $0.shortcut != nil && $0.action.kind != .macDefault }
+        guard !tiles.isEmpty || !keys.isEmpty else {
             return "“\(file.name)” has no tiles for the Combos page: it doesn’t set three- or four-finger swipes or clicks, or the corners."
         }
         let name = uniqueComboName(file.name)
         let rows = MoveRow.allCases.filter { tiles[$0.rawValue] != nil }
         let alert = NSAlert()
         alert.messageText = "Import “\(name)”?"
-        var info = "Adds a tile to: " + rows.map(\.title).joined(separator: ", ") + "."
+        var info = rows.isEmpty ? "" : "Adds a tile to: " + rows.map(\.title).joined(separator: ", ") + "."
+        if !keys.isEmpty { info += (info.isEmpty ? "" : "\n") + "Adds a set of \(keys.count) keyboard shortcut\(keys.count == 1 ? "" : "s")." }
         if let v = file.createdWith { info += "\nMade with TrackpadTool \(v)." }
         let checks = Self.checks(tiles)
         if !checks.isEmpty { info += "\n\nCheck these first:\n" + checks.map { "• " + $0 }.joined(separator: "\n") }
@@ -266,7 +442,8 @@ extension SettingsStore {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         var s = settings
-        s.userCombos.insert(UserCombo(name: name, source: .imported, createdWith: file.createdWith, tiles: tiles), at: 0)
+        s.userCombos.insert(UserCombo(name: name, source: .imported, createdWith: file.createdWith, tiles: tiles,
+                                      keys: keys.isEmpty ? nil : keys), at: 0)
         settings = s
         return "Imported “\(name)”: its tiles are on the Combos page."
     }
@@ -287,8 +464,13 @@ extension SettingsStore {
                 if let m = c.kind.module { modules[m.rawValue] = true }
             }
         }
-        let file = ProfileFile(name: combo.name, createdWith: Self.appVersion, created: Date(),
+        var file = ProfileFile(name: combo.name, createdWith: Self.appVersion, created: Date(),
                                modules: modules, bindings: bindings, parts: parts)
+        if let set = comboShortcutSet(combo) {
+            file.keyShortcuts = set.bindings
+            file.parts = (file.parts ?? []) + [ComboPart.shortcuts.rawValue]
+            for k in set.bindings { if let m = k.action.kind.module { file.modules[m.rawValue] = true } }
+        }
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         e.dateEncodingStrategy = .iso8601

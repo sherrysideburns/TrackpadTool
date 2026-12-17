@@ -72,6 +72,7 @@ struct GestureArt: View {
         case .threeClick: self.init(fingers: 3, mark: .click, muted: muted, label: row.title)
         case .fourClick: self.init(fingers: 4, mark: .click, muted: muted, label: row.title)
         case .corners: self.init(fingers: 1, mark: .corners(Corner.allCases), muted: muted, label: row.title)
+        case .tipTap, .edgeSwipes, .forcePress: self.init(row.gestures[0], muted: muted)
         }
     }
 

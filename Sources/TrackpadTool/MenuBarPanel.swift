@@ -123,7 +123,7 @@ struct MenuBarPanel: View {
                 .fixedSize()
                 .controlSize(.small)
             }
-            ForEach(MoveRow.allCases) { row in
+            ForEach(MoveRow.main) { row in
                 MenuComboRow(row: row)
             }
         }

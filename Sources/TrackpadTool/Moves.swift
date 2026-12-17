@@ -11,16 +11,40 @@ import AppKit
 /// A kind of gesture that holds one move.
 enum MoveRow: String, CaseIterable, Identifiable {
     case threeSwipes, fourSwipes, threeClick, fourClick, corners
+    // Rows without tiles on the normal Combos page, with sets in Advanced
+    // mode and on Combo creator.
+    case tipTap, edgeSwipes, forcePress
 
     var id: String { rawValue }
+
+    /// The rows of the Combos page and the menu bar, with tiles.
+    static let main: [MoveRow] = [.threeSwipes, .fourSwipes, .threeClick, .fourClick, .corners]
+    /// TipTap, edge swipes and force press ("More gestures").
+    static let extras: [MoveRow] = [.tipTap, .edgeSwipes, .forcePress]
+
+    /// The gesture group of an extra row.
+    var group: GestureGroup? {
+        switch self {
+        case .tipTap: return .tipTap
+        case .edgeSwipes: return .edgeSwipes
+        case .forcePress: return .forcePress
+        default: return nil
+        }
+    }
+
+    init?(group: GestureGroup) {
+        guard let row = MoveRow.extras.first(where: { $0.group == group }) else { return nil }
+        self = row
+    }
 
     enum Kind { case swipe, click, corner }
 
     var kind: Kind {
         switch self {
         case .threeSwipes, .fourSwipes: return .swipe
-        case .threeClick, .fourClick: return .click
+        case .threeClick, .fourClick, .tipTap, .forcePress: return .click
         case .corners: return .corner
+        case .edgeSwipes: return .swipe
         }
     }
 
@@ -31,6 +55,9 @@ enum MoveRow: String, CaseIterable, Identifiable {
         case .threeClick: return "Three-finger click"
         case .fourClick: return "Four-finger click"
         case .corners: return "Corner clicks"
+        case .tipTap: return "TipTap"
+        case .edgeSwipes: return "Edge swipes"
+        case .forcePress: return "Force press"
         }
     }
 
@@ -41,6 +68,9 @@ enum MoveRow: String, CaseIterable, Identifiable {
         case .threeClick: return "hand.tap"
         case .fourClick: return "hand.tap.fill"
         case .corners: return "square.dashed"
+        case .tipTap: return "hand.point.up.left"
+        case .edgeSwipes: return "rectangle.lefthalf.inset.filled.arrow.left"
+        case .forcePress: return "hand.tap"
         }
     }
 
@@ -52,6 +82,9 @@ enum MoveRow: String, CaseIterable, Identifiable {
         case .threeClick: return [.threeClick]
         case .fourClick: return [.fourClick]
         case .corners: return [.cornerTopLeft, .cornerTopRight, .cornerBottomLeft, .cornerBottomRight]
+        case .tipTap: return [.tipTapLeft, .tipTapRight]
+        case .edgeSwipes: return [.edgeLeft, .edgeRight, .edgeTop, .edgeBottom]
+        case .forcePress: return [.forcePress, .forceTopLeft, .forceTopRight, .forceBottomLeft, .forceBottomRight]
         }
     }
 
@@ -61,6 +94,9 @@ enum MoveRow: String, CaseIterable, Identifiable {
         case .threeSwipes, .threeClick: return .threeFingers
         case .fourSwipes, .fourClick: return .fourFingers
         case .corners: return .cornerClicks
+        case .tipTap: return .tipTap
+        case .edgeSwipes: return .edgeSwipes
+        case .forcePress: return .forcePress
         }
     }
 
@@ -121,6 +157,7 @@ enum MoveCatalog {
     /// Every move, in the order the tiles are shown.
     static let all: [Move] = swipeMoves(.threeSwipes) + swipeMoves(.fourSwipes)
         + clickMoves(.threeClick) + clickMoves(.fourClick) + cornerMoves
+        + tipTapMoves + edgeMoves + forceMoves
 
     static func moves(for row: MoveRow) -> [Move] { all.filter { $0.row == row } }
 
@@ -191,6 +228,62 @@ enum MoveCatalog {
               "See all your open windows side by side.", .missionControl),
         ]
     }
+
+    /// Sets for the rows without tiles on the normal Combos page.
+    private static let tipTapMoves: [Move] = {
+        let row = MoveRow.tipTap
+        func m(_ key: String, _ name: String, _ summary: String, _ symbol: String, _ category: ActionCategory,
+               _ why: String, left: ActionKind, right: ActionKind) -> Move {
+            Move(id: "\(row.rawValue).\(key)", row: row, name: name, summary: summary, symbol: symbol,
+                 category: category, why: why, actions: [.tipTapLeft: left, .tipTapRight: right])
+        }
+        return [
+            m("tabs", "Tabs", "previous, next tab", "rectangle.on.rectangle", .tabs,
+              "Step through your tabs without letting go.", left: .previousTab, right: .nextTab),
+            m("copyPaste", "Copy and paste", "left copy, right paste", "doc.on.doc", .editing,
+              "Copy with one tap, paste with the other.", left: .copy, right: .paste),
+            m("tracks", "Tracks", "previous, next track", "music.note", .media,
+              "Skip songs while you work.", left: .previousTrack, right: .nextTrack),
+        ]
+    }()
+
+    private static let edgeMoves: [Move] = {
+        let row = MoveRow.edgeSwipes
+        func m(_ key: String, _ name: String, _ summary: String, _ symbol: String, _ category: ActionCategory,
+               _ why: String, left: ActionKind, right: ActionKind, top: ActionKind, bottom: ActionKind) -> Move {
+            Move(id: "\(row.rawValue).\(key)", row: row, name: name, summary: summary, symbol: symbol,
+                 category: category, why: why,
+                 actions: [.edgeLeft: left, .edgeRight: right, .edgeTop: top, .edgeBottom: bottom])
+        }
+        return [
+            m("spaces", "Spaces", "desktops and overview", "square.grid.2x2", .spaces,
+              "Move between desktops from the sides, see everything from the top.",
+              left: .previousSpace, right: .nextSpace, top: .missionControl, bottom: .appExpose),
+            m("snapping", "Snapping", "window to a side", "rectangle.split.2x1", .snapping,
+              "Pull a window to the side you swipe from.",
+              left: .snapLeft, right: .snapRight, top: .maximizeWindow, bottom: .restoreWindowSize),
+            m("clear", "Clear desk", "minimize, bring back", "macwindow", .windows,
+              "Sweep every window away from the top and back from the bottom.",
+              left: .macDefault, right: .macDefault, top: .minimizeAllWindows, bottom: .restoreAllMinimized),
+        ]
+    }()
+
+    private static let forceMoves: [Move] = {
+        let row = MoveRow.forcePress
+        func m(_ key: String, _ name: String, _ summary: String, _ symbol: String, _ category: ActionCategory,
+               _ why: String, _ action: ActionKind) -> Move {
+            Move(id: "\(row.rawValue).\(key)", row: row, name: name, summary: summary, symbol: symbol,
+                 category: category, why: why, actions: [.forcePress: action])
+        }
+        return [
+            m("middle", "Middle click", "links in a new tab", "computermouse", .other,
+              "Press firmly to open a link in a new tab.", .middleClick),
+            m("playPause", "Play or pause", "music", "playpause", .media,
+              "Press firmly to pause or play.", .playPause),
+            m("screenshot", "Screenshot", "pick an area", "camera.viewfinder", .screenshots,
+              "Press firmly to grab part of the screen.", .screenshotArea),
+        ]
+    }()
 
     private static let cornerMoves: [Move] = {
         let row = MoveRow.corners
@@ -308,7 +401,7 @@ extension SettingsStore {
     /// Replaces every row with a ready-made combo.
     func applyCombo(_ combo: ReadyCombo) {
         var s = settings
-        for row in MoveRow.allCases {
+        for row in MoveRow.main {
             if let id = combo.moves[row], let move = MoveCatalog.move(id) {
                 Self.write(move, into: &s)
             } else {
@@ -323,7 +416,7 @@ extension SettingsStore {
     /// Rows set up by hand (even while paused by their module) that a
     /// ready combo would overwrite.
     var customComboRows: [MoveRow] {
-        MoveRow.allCases.filter { row in
+        MoveRow.main.filter { row in
             hasBindings(row) && !allTiles(for: row).contains { matches($0) }
         }
     }

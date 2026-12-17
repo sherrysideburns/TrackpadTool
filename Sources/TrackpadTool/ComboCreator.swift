@@ -28,6 +28,11 @@ final class ComboCreatorState: ObservableObject {
     @Published var tab: CreatorTab = .create
     /// Per row what goes in the combo: "setup" (your current setup) or a tile's id.
     @Published var picks: [MoveRow: String] = [:]
+    /// The Shortcuts row: "setup", a shortcut set's id, or nil.
+    @Published var keyPick: String?
+    /// The row whose "Save as tile" field is open ("shortcuts" for Shortcuts).
+    @Published var savingRow: String?
+    @Published var tileName = ""
     @Published var name = ""
     @Published var error: String?
     @Published var message: String?
@@ -110,7 +115,8 @@ struct ComboCreatorPane: View {
             ComboCard(title: combo.name,
                       detail: (source == .mine ? "Saved " : "Imported ")
                         + combo.date.formatted(date: .abbreviated, time: .omitted)
-                        + (source == .imported ? (combo.createdWith.map { " · made with TrackpadTool \($0)" } ?? "") : ""),
+                        + (source == .imported ? (combo.createdWith.map { " · made with TrackpadTool \($0)" } ?? "") : "")
+                        + (store.comboShortcutSet(combo).map { " · shortcuts: \($0.name)" } ?? ""),
                       moves: store.comboMoves(combo),
                       onExport: { export(combo) },
                       onDelete: { delete(combo) })
@@ -196,7 +202,7 @@ private struct CreateTab: View {
     @ObservedObject private var state = ComboCreatorState.shared
 
     var body: some View {
-        let picked = MoveRow.allCases.filter { pickName($0) != nil }
+        let picked = MoveRow.allCases.filter { pickName($0) != nil }.count + (keyPickName != nil ? 1 : 0)
         VStack(alignment: .leading, spacing: 12) {
             // The combo: its name, what's picked per row, and Save.
             VStack(alignment: .leading, spacing: 10) {
@@ -207,7 +213,7 @@ private struct CreateTab: View {
                     TextField("Combo name, like My work setup", text: $state.name)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: state.name) { _ in state.error = nil }
-                    Text("\(picked.count) of \(MoveRow.allCases.count) rows")
+                    Text("\(picked) of \(MoveRow.allCases.count + 1) rows")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize()
                     Button("Save combo") { save() }
@@ -215,7 +221,7 @@ private struct CreateTab: View {
                 }
                 FlowChips(items: MoveRow.allCases.map { row in
                     (text: "\(row.title) · \(pickName(row) ?? "none")", on: pickName(row) != nil)
-                })
+                } + [(text: "Shortcuts · \(keyPickName ?? "none")", on: keyPickName != nil)])
                 if let e = state.error {
                     Text(e).font(.caption).foregroundStyle(.red)
                 }
@@ -223,13 +229,20 @@ private struct CreateTab: View {
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.15)))
-            Text("Pick one tile per row for the combo. Your setup is saved as a new tile with the combo's name. The eye shows or hides a tile on Combos; tiles of your own and imported ones can be deleted.")
+            Text("Pick one tile per row for the combo. Your setup is saved as a new tile with the combo's name, or on its own with Save as tile. The eye shows or hides a tile in Load a set and on Combos; tiles of your own and imported ones can be deleted.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(MoveRow.allCases) { row in
                 CreateRow(row: row)
             }
+            ShortcutsCreateRow()
         }
+    }
+
+    private var keyPickName: String? {
+        guard let pick = state.keyPick else { return nil }
+        if pick == "setup" { return store.currentKeys.isEmpty ? nil : "Your setup" }
+        return store.findShortcutSet(pick)?.name
     }
 
     /// What's picked for a row, by name, or nil.
@@ -242,19 +255,20 @@ private struct CreateTab: View {
     private func save() {
         let name = state.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { state.error = "Enter a name first."; return }
-        guard MoveRow.allCases.contains(where: { pickName($0) != nil }) else {
+        guard MoveRow.allCases.contains(where: { pickName($0) != nil }) || keyPickName != nil else {
             state.error = "Pick a tile in at least one row."
             return
         }
-        guard let combo = store.saveCombo(named: name, picks: state.picks) else {
+        guard let combo = store.saveCombo(named: name, picks: state.picks, keyPick: state.keyPick) else {
             state.error = "Nothing to save in the rows you picked."
             return
         }
         state.name = ""
         state.picks = [:]
+        state.keyPick = nil
         state.error = nil
         state.message = "Saved “\(combo.name)”."
-            + (combo.tiles.isEmpty ? "" : " Your setup is now a tile with that name on Combos.")
+            + (combo.tiles.isEmpty && combo.keys == nil ? "" : " Your setup is now a set with that name.")
         state.tab = .mine
     }
 }
@@ -340,6 +354,7 @@ private struct CreateRow: View {
                 if on, let m = current {
                     Text("same as \(m.name)").font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
                 }
+                if on { Spacer().frame(height: 22) }
             }
             .padding(9)
             .frame(width: 140, alignment: .topLeading)
@@ -354,10 +369,238 @@ private struct CreateRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Outside the tile's own button, so it gets its own clicks.
+        .overlay(alignment: .bottomLeading) {
+            if on {
+                SaveAsTileButton(key: row.rawValue, title: row.title) { name in
+                    store.saveTile(row, named: name) != nil
+                }
+                .padding(.leading, 9).padding(.bottom, 7)
+            }
+        }
         .help(on ? "Your current setup: saved as a new tile with the combo's name"
                  : "This row is off on Combos: switch it on to save your setup")
         .accessibilityLabel("Your setup")
         .accessibilityValue(picked ? "Picked" : "Not picked")
+    }
+}
+
+/// "Save as tile" on Your setup: a small field for a name, then the setup
+/// is a tile (or shortcut set) of your own.
+private struct SaveAsTileButton: View {
+    @ObservedObject private var state = ComboCreatorState.shared
+    let key: String
+    let title: String
+    /// Saves with the name; false when there was nothing to save.
+    let save: (String) -> Bool
+
+    var body: some View {
+        let open = state.savingRow == key
+        Button {
+            state.tileName = ""
+            state.savingRow = key
+        } label: {
+            Label("Save as tile", systemImage: "square.and.arrow.down")
+                .font(.system(size: 10.5))
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor.opacity(0.5)))
+                .foregroundStyle(Color.accentColor)
+        }
+        .buttonStyle(.plain)
+        .help("Save your \(title.lowercased()) setup as a tile of your own")
+        .popover(isPresented: Binding(
+            get: { open },
+            set: { if !$0 && state.savingRow == key { state.savingRow = nil } }
+        ), arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Save your \(title.lowercased()) setup as a tile").font(.callout)
+                TextField("Name, like My tabs", text: $state.tileName)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 220)
+                    .onSubmit(commit)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { state.savingRow = nil }
+                    Button("Save", action: commit).keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    private func commit() {
+        let name = state.tileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if save(name) {
+            state.message = "Saved “\(name)”: it's with the sets of \(title)."
+        }
+        state.savingRow = nil
+    }
+}
+
+/// The Shortcuts row: your keyboard shortcuts as the first tile, then the
+/// shortcut sets (built in, yours, imported).
+private struct ShortcutsCreateRow: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = ComboCreatorState.shared
+
+    var body: some View {
+        let keys = store.currentKeys
+        let on = !keys.isEmpty
+        let picked = on && state.keyPick == "setup"
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Shortcuts").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("Pick one for the combo").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "command")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 80, height: 66)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.07)))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Button {
+                            guard on else { return }
+                            toggle("setup")
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(picked ? Color.accentColor : Color.secondary)
+                                Text("Your setup").font(.system(size: 12, weight: .semibold))
+                                ForEach(on ? Array(ShortcutSet(id: "", name: "", summary: "", symbol: "", bindings: keys).lines.prefix(3))
+                                           : ["no shortcuts yet"], id: \.self) { line in
+                                    Text(line).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                if on { Spacer().frame(height: 22) }
+                            }
+                            .padding(9)
+                            .frame(width: 140, alignment: .topLeading)
+                            .frame(minHeight: 86, alignment: .topLeading)
+                            .background(RoundedRectangle(cornerRadius: 10)
+                                .fill(picked ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(picked ? Color.accentColor : Color.secondary.opacity(0.5),
+                                              style: StrokeStyle(lineWidth: picked ? 2 : 1.2, dash: picked ? [] : [4, 3])))
+                            .overlay(alignment: .bottomTrailing) { pickMark(picked).opacity(on ? 1 : 0) }
+                            .opacity(on ? 1 : 0.5)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .bottomLeading) {
+                            if on {
+                                SaveAsTileButton(key: ShortcutCatalog.shortcutsKey, title: "Shortcuts") { name in
+                                    store.saveShortcutSet(named: name) != nil
+                                }
+                                .padding(.leading, 9).padding(.bottom, 7)
+                            }
+                        }
+                        .help(on ? "Your current shortcuts: saved as a set with the combo's name"
+                                 : "Add shortcuts on the Shortcuts page to save them")
+                        ForEach(store.allShortcutSets()) { set in
+                            ShortcutSetTile(set: set, picked: state.keyPick == set.id) { toggle(set.id) }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08)))
+    }
+
+    private func toggle(_ pick: String) {
+        state.error = nil
+        state.keyPick = state.keyPick == pick ? nil : pick
+    }
+}
+
+/// A shortcut set on Combo creator: pick it, show or hide it in "Load a
+/// set", and delete it when it's yours or imported.
+private struct ShortcutSetTile: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = ComboCreatorState.shared
+    let set: ShortcutSet
+    let picked: Bool
+    let onPick: () -> Void
+
+    var body: some View {
+        let hidden = store.isHidden(set.id)
+        let own = set.comboID != nil
+        Button(action: onPick) {
+            VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: set.symbol)
+                    .font(.system(size: 14))
+                    .foregroundStyle(picked ? Color.accentColor : Color.secondary)
+                Text(set.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                ForEach(Array(set.lines.prefix(2)), id: \.self) { line in
+                    Text(line).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if own {
+                    Text(set.source == .imported ? "Imported" : "Yours")
+                        .font(.system(size: 9.5))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(9)
+            .padding(.top, 14)
+            .frame(width: 140, alignment: .topLeading)
+            .frame(minHeight: 86, alignment: .topLeading)
+            .opacity(hidden ? 0.45 : 1)
+            .background(RoundedRectangle(cornerRadius: 10)
+                .fill(picked ? Color.accentColor.opacity(0.12) : Color(nsColor: .windowBackgroundColor).opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(picked ? Color.accentColor : Color.primary.opacity(0.15),
+                              style: StrokeStyle(lineWidth: picked ? 2 : 1, dash: own && !picked ? [5, 3] : [])))
+            .overlay(alignment: .bottomTrailing) { pickMark(picked) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 2) {
+                if own {
+                    smallButton("trash", tint: .red, help: "Delete this set") { delete() }
+                }
+                smallButton(hidden ? "eye.slash" : "eye", tint: hidden ? .secondary : .accentColor,
+                            help: hidden ? "Hidden in Load a set: click to show" : "Shown in Load a set: click to hide") {
+                    store.setHidden([set.id], !hidden)
+                }
+            }
+            .padding(3)
+        }
+        .help(set.lines.joined(separator: "\n"))
+        .accessibilityValue(picked ? "Picked" : "Not picked")
+    }
+
+    private func smallButton(_ symbol: String, tint: Color, help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.primary.opacity(0.07)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private func delete() {
+        let alert = NSAlert()
+        alert.messageText = "Delete the shortcut set “\(set.name)”?"
+        alert.informativeText = "Your current shortcuts stay as they are. This can’t be undone."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        if state.keyPick == set.id { state.keyPick = nil }
+        store.deleteShortcutSet(set)
     }
 }
 

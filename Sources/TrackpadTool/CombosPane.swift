@@ -27,7 +27,7 @@ struct CombosPane: View {
     /// Gesture groups that have no row of tiles (TipTap, edge swipes, force
     /// press): set one by one, in Advanced mode only.
     private var extraGroups: [GestureGroup] {
-        let inRows = Set(MoveRow.allCases.flatMap(\.gestures))
+        let inRows = Set(MoveRow.main.flatMap(\.gestures))
         return GestureGroup.allCases.filter { group in
             // Shown when off too: their picture is the switch to turn them back on.
             group.gestures.contains { !inRows.contains($0) }
@@ -36,7 +36,7 @@ struct CombosPane: View {
 
     @ViewBuilder
     private var moreGestures: some View {
-        let inRows = Set(MoveRow.allCases.flatMap(\.gestures))
+        let inRows = Set(MoveRow.main.flatMap(\.gestures))
         let groups = extraGroups
         if !groups.isEmpty {
             Text("More gestures").font(.system(size: 15, weight: .semibold)).padding(.top, 6)
@@ -51,6 +51,11 @@ struct CombosPane: View {
                             Spacer()
                             if !on {
                                 Text("Off · left to macOS").font(.caption).foregroundStyle(.secondary)
+                            } else if let row = MoveRow(group: group) {
+                                HStack(spacing: 6) {
+                                    Text("Load a set").font(.caption).foregroundStyle(.secondary)
+                                    RowSetMenu(row: row)
+                                }
                             }
                         }
                         HStack(alignment: .top, spacing: 16) {
@@ -111,9 +116,9 @@ struct CombosPane: View {
                         GestureScopeBar(nav: nav, app: app)
                     }
                     VStack(spacing: 0) {
-                        ForEach(MoveRow.allCases) { row in
+                        ForEach(MoveRow.main) { row in
                             ComboRowView(row: row, app: app)
-                            if row != MoveRow.allCases.last { Divider() }
+                            if row != MoveRow.main.last { Divider() }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -190,16 +195,7 @@ private struct ComboRowView: View {
                         // What the tiles did: load a ready set for this row.
                         HStack(spacing: 6) {
                             Text("Load a set").font(.caption).foregroundStyle(.secondary)
-                            Menu(custom ? "Custom" : (current?.name ?? "Custom")) {
-                                ForEach(moves) { move in
-                                    Button((chosen?.id == move.id ? "✓ " : "") + move.name) {
-                                        page.explained = nil
-                                        store.applyMove(move)
-                                    }
-                                }
-                            }
-                            .fixedSize()
-                            .controlSize(.small)
+                            RowSetMenu(row: row) { page.explained = nil }
                         }
                     } else {
                         Text("Off · left to macOS").font(.caption).foregroundStyle(.secondary)
@@ -524,5 +520,33 @@ struct GestureScopeBar: View {
         if panel.runModal() == .OK, let url = panel.url, let id = store.addApp(at: url) {
             nav.app = id
         }
+    }
+}
+
+/// "Load a set" for a row: its tiles as sets, in groups (built in, yours,
+/// imported). Shown in Advanced mode on Combos.
+struct RowSetMenu: View {
+    @EnvironmentObject var store: SettingsStore
+    let row: MoveRow
+    var onPick: () -> Void = {}
+
+    var body: some View {
+        let current = store.currentMove(row)
+        let on = row.group.map(store.groupIsOn) ?? store.comboRowIsOn(row)
+        let chosen = on ? current : store.rememberedMove(row)
+        Menu(on ? (current?.name ?? "Custom") : "Off") {
+            ForEach(store.setGroups(for: row, keeping: chosen?.id), id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.moves) { move in
+                        Button((move.id == current?.id ? "✓ " : "") + move.name) {
+                            onPick()
+                            store.applyMove(move)
+                        }
+                    }
+                }
+            }
+        }
+        .fixedSize()
+        .controlSize(.small)
     }
 }

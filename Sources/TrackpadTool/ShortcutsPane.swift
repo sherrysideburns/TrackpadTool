@@ -34,7 +34,11 @@ struct ShortcutsPane: View {
                         Button("Add standard window shortcuts") { addRectangleShortcuts() }
                     }
                 } header: {
-                    Text("Keyboard shortcuts")
+                    HStack {
+                        Text("Keyboard shortcuts")
+                        Spacer()
+                        ShortcutSetMenu()
+                    }
                 } footer: {
                     Text("Shortcuts work everywhere while gestures are on and Advanced mode is on. A shortcut another app already uses can’t be taken: quit that app or pick another combination.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -182,4 +186,46 @@ struct ShortcutsPane: View {
 
 private extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// "Load a set" for the keyboard shortcuts: built in, yours, imported.
+/// Loading one replaces the shortcuts you have.
+struct ShortcutSetMenu: View {
+    @EnvironmentObject var store: SettingsStore
+
+    var body: some View {
+        let sets = store.allShortcutSets().filter { !store.isHidden($0.id) }
+        let current = store.currentShortcutSet
+        HStack(spacing: 6) {
+            Text("Load a set").font(.caption).foregroundStyle(.secondary)
+            Menu(current?.name ?? (store.currentKeys.isEmpty ? "None" : "Custom")) {
+                ForEach([("Built in", sets.filter { $0.comboID == nil }),
+                         ("Yours", sets.filter { $0.source == .mine }),
+                         ("Imported", sets.filter { $0.source == .imported })], id: \.0) { title, list in
+                    if !list.isEmpty {
+                        Section(title) {
+                            ForEach(list) { set in
+                                Button((set.id == current?.id ? "✓ " : "") + set.name) { load(set) }
+                            }
+                        }
+                    }
+                }
+            }
+            .fixedSize()
+            .controlSize(.small)
+        }
+        .textCase(nil)
+    }
+
+    private func load(_ set: ShortcutSet) {
+        if !store.currentKeys.isEmpty && store.currentShortcutSet == nil {
+            let alert = NSAlert()
+            alert.messageText = "Load “\(set.name)”?"
+            alert.informativeText = "This replaces your keyboard shortcuts. Save them as a set on Combo creator first to keep them."
+            alert.addButton(withTitle: "Load")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        store.applyShortcutSet(set)
+    }
 }
