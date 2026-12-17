@@ -31,12 +31,23 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    # macOS 26 with Xcode 26, so the app is built with the macOS 26 SDK and
+    # shows Liquid Glass (an older SDK switches it off).
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       IDENTITY: TrackpadTool Dev
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the SDK
+        run: |
+          SDK=$(xcrun --sdk macosx --show-sdk-version)
+          echo "SDK $SDK"
+          if [ "${SDK%%.*}" -lt 26 ]; then
+            echo "::error::macOS SDK $SDK is too old: Liquid Glass needs SDK 26 or later."
+            exit 1
+          fi
 
       - name: Version
         id: version

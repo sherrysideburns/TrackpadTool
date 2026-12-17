@@ -1,6 +1,7 @@
 // GlassKit.swift: Liquid Glass helpers.
 // Needs SDK 26 or later to show glass (build.sh records the SDK version).
-// Runs on macOS 13+, with calm materials before macOS 26.
+// Runs on macOS 13+, with calm materials before macOS 26. Older toolchains
+// (Swift before 6.2, no macOS 26 SDK) build the material fallback only.
 import AppKit
 import SwiftUI
 
@@ -30,17 +31,25 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             // The system handles Reduce Transparency and Increase Contrast here.
             content
                 .glassEffect(glass, in: shape)
                 .background(shape.fill(Color.black.opacity(look == .clear ? dimming : 0)))
         } else {
-            content
-                .background(shape.fill((tint ?? .clear).opacity(0.25)))
-                .background(shape.fill(fallbackFill))
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+            fallback(content)
         }
+        #else
+        fallback(content)
+        #endif
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .background(shape.fill((tint ?? .clear).opacity(0.25)))
+            .background(shape.fill(fallbackFill))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
     }
 
     private var fallbackFill: AnyShapeStyle {
@@ -48,11 +57,13 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
                            : AnyShapeStyle(.regularMaterial)
     }
 
+    #if compiler(>=6.2)
     @available(macOS 26.0, *)
     private var glass: Glass {
         let base: Glass = look == .clear ? .clear : .regular
         return base.tint(tint).interactive(interactive)
     }
+    #endif
 }
 
 extension View {
@@ -70,21 +81,29 @@ extension View {
     /// thin air; otherwise it melts into a partner with the same glass ID.
     @ViewBuilder
     func glassEntrance(materialize: Bool) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             glassEffectTransition(materialize ? .materialize : .matchedGeometry)
         } else {
             transition(.opacity)
         }
+        #else
+        transition(.opacity)
+        #endif
     }
 
     /// Gives a glass shape an identity, so it can melt into others in the same GlassGroup.
     @ViewBuilder
     func glassMorph<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             glassEffectID(id, in: namespace)
         } else {
             transition(.scale(scale: 0.9).combined(with: .opacity))
         }
+        #else
+        transition(.scale(scale: 0.9).combined(with: .opacity))
+        #endif
     }
 }
 
@@ -100,11 +119,15 @@ struct GlassGroup<Content: View>: View {
 
     @ViewBuilder
     var body: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) { content }
         } else {
             content
         }
+        #else
+        content
+        #endif
     }
 }
 
