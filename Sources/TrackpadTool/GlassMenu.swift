@@ -179,6 +179,15 @@ final class GlassMenuController {
         onClose = nil
     }
 
+    /// Builds the menu's window ahead of time (hidden), so the first click
+    /// on the menu bar icon opens it right away.
+    func prepare(status: StatusWatcher, openSettings: @escaping () -> Void) {
+        guard window == nil else { return }
+        let w = make(status: status, openSettings: openSettings)
+        w.contentView?.layoutSubtreeIfNeeded()
+        window = w
+    }
+
     private func make(status: StatusWatcher, openSettings: @escaping () -> Void) -> GlassMenuWindow {
         let w = GlassMenuWindow(contentRect: NSRect(origin: .zero, size: Self.size(advanced: false)),
                                 styleMask: [.borderless, .nonactivatingPanel],

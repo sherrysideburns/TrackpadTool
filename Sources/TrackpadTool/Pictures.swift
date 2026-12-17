@@ -7,10 +7,11 @@ import SwiftUI
 // swipe, a dashed ring for a click, the corners for corner clicks. Drawn,
 // not image files, so they stay sharp and follow light and dark mode.
 
-struct GestureArt: View {
-    enum Dir { case up, down, left, right }
+/// Equatable: SwiftUI redraws a picture only when what it shows changes.
+struct GestureArt: View, Equatable {
+    enum Dir: Equatable { case up, down, left, right }
 
-    enum Mark {
+    enum Mark: Equatable {
         case swipe([Dir])
         case click
         case tipTap(Dir)

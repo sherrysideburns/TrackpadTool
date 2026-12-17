@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             openSettings()
         }
 
+        // Once the app has settled: build the menu and the Settings window
+        // ahead of time, so their first opening doesn't wait for it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.prepareAhead() }
+
         // After a crash or freeze, offer once to send a report.
         if Log.previousSessionEndedUnexpectedly && !SettingsStore.shared.isFirstLaunch {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.offerReportAfterCrash() }
@@ -264,10 +268,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
+    /// Builds what's slow to build the first time, hidden: the glass menu,
+    /// the Settings window with its first page, and the lists of tiles and
+    /// combos the pages and menus use.
+    private func prepareAhead() {
+        let store = SettingsStore.shared
+        for row in MoveRow.allCases {
+            _ = store.allTiles(for: row)
+            _ = store.currentMove(row)
+        }
+        _ = store.allCombos
+        if glassAvailable {
+            GlassMenuController.shared.prepare(status: status,
+                                               openSettings: { [weak self] in self?.openSettings() })
+        }
+        makeSettingsWindow()
+        settingsWindow?.contentView?.layoutSubtreeIfNeeded()
+    }
+
     @objc func openSettings() {
         Log.breadcrumb("Opened Settings")
         if popover.isShown { popover.performClose(nil) }
         GlassMenuController.shared.close()
+        makeSettingsWindow()
+        status.watch("settings", true)
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsWindow?.orderFrontRegardless()
+    }
+
+    /// The Settings window, made once and kept (hidden while closed).
+    private func makeSettingsWindow() {
         if settingsWindow == nil {
             let view = SettingsView().environmentObject(SettingsStore.shared)
             let window = NSWindow(
@@ -284,10 +315,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             window.delegate = self
             settingsWindow = window
         }
-        status.watch("settings", true)
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        settingsWindow?.orderFrontRegardless()
     }
 
     func windowWillClose(_ notification: Notification) {

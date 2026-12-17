@@ -40,7 +40,7 @@ struct CombosPane: View {
         let groups = extraGroups
         if !groups.isEmpty {
             Text("More gestures").font(.system(size: 15, weight: .semibold)).padding(.top, 6)
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(groups) { group in
                     let list = group.gestures.filter { !inRows.contains($0) }
                     let on = store.groupIsOn(group)
@@ -86,7 +86,9 @@ struct CombosPane: View {
                            ? "Choose what your trackpad does, gesture by gesture. Click a picture to switch a row on or off."
                            : "Choose what your trackpad does: one tile per row. Click ⓘ on a tile to see what it does.")
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                // Lazy: what's below the window's edge is only built when you
+                // scroll to it (Advanced mode has about 35 gestures here).
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if !status.accessibilityTrusted {
                         notice(symbol: "lock.trianglebadge.exclamationmark",
                                text: "TrackpadTool needs Accessibility permission before your combo can move windows or press keys.",
@@ -120,7 +122,7 @@ struct CombosPane: View {
                     if advanced && perAppEditable {
                         GestureScopeBar(nav: nav, app: app)
                     }
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(MoveRow.main) { row in
                             ComboRowView(row: row, app: app)
                             if row != MoveRow.main.last { Divider() }
@@ -142,7 +144,9 @@ struct CombosPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onAppear { conflicts.refresh() }
+        // After the page is on screen: reading macOS's trackpad settings
+        // doesn't have to hold up the first draw.
+        .onAppear { DispatchQueue.main.async { conflicts.refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             conflicts.refresh()
         }
