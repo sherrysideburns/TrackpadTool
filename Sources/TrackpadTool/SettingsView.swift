@@ -230,15 +230,21 @@ private struct GlassSidebar: View {
     }
 
     private func pick(_ p: Pane) {
-        if nav.pane != p {
+        let switching = nav.pane != p
+        if switching {
             withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { nav.pane = p }
         }
-        // Breathe: grow quickly, then settle back with a small bounce.
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        withAnimation(.spring(response: 0.16, dampingFraction: 0.7)) { pulse.pane = p }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.45)) {
-                if SidebarPulse.shared.pane == p { SidebarPulse.shared.pane = nil }
+        // Breathe once the new page is on screen: building a big page (Combos)
+        // takes a moment, and a breath started before it was swallowed by it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (switching ? 0.05 : 0)) {
+            let pulse = SidebarPulse.shared
+            // Grow quickly, then settle back with a small bounce.
+            withAnimation(.spring(response: 0.16, dampingFraction: 0.7)) { pulse.pane = p }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.45)) {
+                    if pulse.pane == p { pulse.pane = nil }
+                }
             }
         }
     }
