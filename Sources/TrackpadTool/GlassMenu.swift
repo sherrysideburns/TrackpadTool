@@ -295,18 +295,21 @@ struct GlassMenuView: View {
                             gestureGlass(title: group.title, group.gestures.filter { !inRows.contains($0) })
                         }
                     }
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 18)
+                    // Room for the glass shadow on the sides, so it isn't cut off.
+                    .padding(.horizontal, glassMargin)
                     }
                 }
-                .frame(width: listWidth, height: advancedScrollHeight)
-                .clipped()
-                // Soft edges, like Apple's scroll edge effect.
-                .mask(LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.035),
-                    .init(color: .black, location: 0.965),
-                    .init(color: .clear, location: 1)
-                ], startPoint: .top, endPoint: .bottom))
+                .frame(width: listWidth + glassMargin * 2, height: advancedScrollHeight)
+                // Fades into the background at the top and bottom, no hard edge.
+                .mask(VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 22)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 22)
+                })
+                .padding(.horizontal, -glassMargin)
             } else {
                 ForEach(MoveRow.allCases) { row in
                     GlassComboRow(row: row, contentShown: state.contentShown, glass: glass)
