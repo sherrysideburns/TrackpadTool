@@ -175,17 +175,15 @@ final class GlassMenuController {
             guard let self = self, self.closeToken == token else { return }
             self.window?.orderOut(nil)
         }
+        // A minute later the window and its glass are let go (memory first);
+        // the next click makes a new one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            guard let self = self, self.closeToken == token, !GlassMenuState.shared.isShown else { return }
+            self.window?.contentView = nil
+            self.window = nil
+        }
         onClose?()
         onClose = nil
-    }
-
-    /// Builds the menu's window ahead of time (hidden), so the first click
-    /// on the menu bar icon opens it right away.
-    func prepare(status: StatusWatcher, openSettings: @escaping () -> Void) {
-        guard window == nil else { return }
-        let w = make(status: status, openSettings: openSettings)
-        w.contentView?.layoutSubtreeIfNeeded()
-        window = w
     }
 
     private func make(status: StatusWatcher, openSettings: @escaping () -> Void) -> GlassMenuWindow {

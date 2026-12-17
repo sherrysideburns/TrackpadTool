@@ -25,12 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        let panel = NSHostingController(
-            rootView: MenuBarPanel(status: status, openSettings: { [weak self] in self?.openSettings() })
-                .environmentObject(SettingsStore.shared)
-        )
-        panel.sizingOptions = .preferredContentSize   // the dropdown grows and shrinks with its list
-        popover.contentViewController = panel
 
         AppRecency.shared.start()
         updateStatusIcon()
@@ -68,10 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         } else if !AX.isTrusted {
             openSettings()
         }
-
-        // Once the app has settled: build the menu and the Settings window
-        // ahead of time, so their first opening doesn't wait for it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.prepareAhead() }
 
         // After a crash or freeze, offer once to send a report.
         if Log.previousSessionEndedUnexpectedly && !SettingsStore.shared.isFirstLaunch {
@@ -263,33 +253,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             Log.breadcrumb("Opened the menu bar dropdown")
             NSApp.activate(ignoringOtherApps: true)
             status.watch("dropdown", true)
+            // Made when opened, released when closed (memory first).
+            if popover.contentViewController == nil {
+                let panel = NSHostingController(
+                    rootView: MenuBarPanel(status: status, openSettings: { [weak self] in self?.openSettings() })
+                        .environmentObject(SettingsStore.shared)
+                )
+                panel.sizingOptions = .preferredContentSize   // the dropdown grows and shrinks with its list
+                popover.contentViewController = panel
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
     }
 
-    /// Builds what's slow to build the first time, hidden: the glass menu,
-    /// the Settings window with its first page, and the lists of tiles and
-    /// combos the pages and menus use.
-    private func prepareAhead() {
-        let store = SettingsStore.shared
-        for row in MoveRow.allCases {
-            _ = store.allTiles(for: row)
-            _ = store.currentMove(row)
+    private var settingsCloseToken = 0
+
+    /// A closed Settings window is let go two minutes later (memory first);
+    /// opening it again in the meantime keeps it.
+    private func releaseSettingsLater() {
+        settingsCloseToken += 1
+        let token = settingsCloseToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in
+            guard let self = self, self.settingsCloseToken == token,
+                  let window = self.settingsWindow, !window.isVisible else { return }
+            window.contentViewController = nil
+            self.settingsWindow = nil
         }
-        _ = store.allCombos
-        if glassAvailable {
-            GlassMenuController.shared.prepare(status: status,
-                                               openSettings: { [weak self] in self?.openSettings() })
-        }
-        makeSettingsWindow()
-        settingsWindow?.contentView?.layoutSubtreeIfNeeded()
     }
 
     @objc func openSettings() {
         Log.breadcrumb("Opened Settings")
         if popover.isShown { popover.performClose(nil) }
         GlassMenuController.shared.close()
+        settingsCloseToken += 1   // keep it: it's open again
         makeSettingsWindow()
         status.watch("settings", true)
         NSApp.activate(ignoringOtherApps: true)
@@ -319,7 +316,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func windowWillClose(_ notification: Notification) {
         if let window = notification.object as? NSWindow {
-            if window === settingsWindow { status.watch("settings", false) }
+            if window === settingsWindow {
+                status.watch("settings", false)
+                releaseSettingsLater()
+            }
             if window === welcomeWindow { status.watch("welcome", false) }
             if window === calibrationWindow {
                 calibrationWindow = nil
@@ -333,6 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func popoverDidClose(_ notification: Notification) {
         status.watch("dropdown", false)
+        popover.contentViewController = nil
     }
 
     @objc func toggleGestures() {

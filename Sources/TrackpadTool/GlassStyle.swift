@@ -57,6 +57,12 @@ final class GlassHUD {
                 guard self.token == mine else { return }
                 self.panel?.orderOut(nil)
             }
+            // Let the window and its glass go after a while (memory first).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                guard self.token == mine else { return }
+                self.panel?.contentView = nil
+                self.panel = nil
+            }
         }
     }
 

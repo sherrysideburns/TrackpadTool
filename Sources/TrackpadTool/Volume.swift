@@ -272,6 +272,12 @@ final class VolumeHUD {
                 guard self.generation == shown, !self.model.isShown else { return }
                 self.panel?.orderOut(nil)
             }
+            // Let the window and its glass go after a while (memory first).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                guard self.generation == shown, !self.model.isShown else { return }
+                self.panel?.contentView = nil
+                self.panel = nil
+            }
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)

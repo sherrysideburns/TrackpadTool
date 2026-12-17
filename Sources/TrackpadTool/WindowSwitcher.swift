@@ -58,8 +58,19 @@ final class WindowSwitcher {
         guard isOpen else { return }
         isOpen = false
         panel?.orderOut(nil)
+        releaseLater()
         guard model.items.indices.contains(model.selected) else { return }
         focus(model.items[model.selected])
+    }
+
+    /// The app icons and the window are let go after a while (memory first).
+    private func releaseLater() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self = self, !self.isOpen else { return }
+            self.model.items = []
+            self.panel?.contentView = nil
+            self.panel = nil
+        }
     }
 
     /// Jump straight back to the previous app, without browsing.

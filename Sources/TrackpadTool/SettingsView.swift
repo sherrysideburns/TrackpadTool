@@ -136,26 +136,13 @@ struct SettingsView: View {
                          selected: shownPane)
             .navigationSplitViewColumnWidth(190)
         } detail: {
-            let onCombos = shownPane == .combos || shownPane == .gestures
-            ZStack {
-                // Combos, the biggest page, stays built while another page
-                // shows (hidden), so coming back to it is instant.
-                CombosPane(status: status, nav: nav)
-                    .opacity(onCombos ? 1 : 0)
-                    .allowsHitTesting(onCombos)
-                    .accessibilityHidden(!onCombos)
-                if !onCombos {
-                    Group {
-                        switch shownPane {
-                        case .general, .permissions, .gestureSettings, .modules: GeneralPane(status: status, nav: nav)
-                        case .actions: ActionsPane(nav: nav)
-                        case .shortcuts: ShortcutsPane()
-                        case .profiles: ComboCreatorPane()
-                        case .combos, .gestures: EmptyView()
-                        }
-                    }
-                    .background(Color(nsColor: .windowBackgroundColor))
-                }
+            // Only the page you're on is built (memory first).
+            switch shownPane {
+            case .combos, .gestures: CombosPane(status: status, nav: nav)
+            case .general, .permissions, .gestureSettings, .modules: GeneralPane(status: status, nav: nav)
+            case .actions: ActionsPane(nav: nav)
+            case .shortcuts: ShortcutsPane()
+            case .profiles: ComboCreatorPane()
             }
         }
         .frame(minWidth: 820, minHeight: 640)
