@@ -347,28 +347,38 @@ struct GlassMenuView: View {
         GlassMenuController.size(advanced: true).height - glassMargin * 2 - unit - 44 - gap * 2
     }
 
-    /// A pane of glass with a compact list of gestures: icon, name, action.
+    /// A gesture group without tiles (TipTap, edges, force press): its
+    /// picture on glass, and its gestures on a bubble beside it.
     private func gestureGlass(title: String?, _ gestures: [Gesture]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title = title {
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 12)
-                    .padding(.top, 8)
-                    .padding(.bottom, 2)
+        HStack(alignment: .top, spacing: gap) {
+            GestureArt(gestures.first ?? .threeClick, muted: true)
+                .padding(14)
+                .frame(width: 76, height: 76)
+                .opacity(state.contentShown ? 0.6 : 0)
+                .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .glassEntrance(materialize: true)
+            VStack(alignment: .leading, spacing: 0) {
+                if let title = title {
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 12)
+                        .padding(.top, 8)
+                }
+                ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
+                    if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
+                    MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
+                        .padding(.horizontal, 4)
+                }
             }
-            ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
-                if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
-                MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
-                    .padding(.horizontal, 4)
-            }
+            .padding(.vertical, 4)
+            .frame(width: listWidth - 76 - gap, alignment: .leading)
+            .frame(minHeight: 76, alignment: .top)
+            .opacity(state.contentShown ? 1 : 0)
+            .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .glassEntrance(materialize: true)
         }
-        .padding(.vertical, 4)
         .frame(width: listWidth, alignment: .leading)
-        .opacity(state.contentShown ? 1 : 0)
-        .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .glassEntrance(materialize: true)
     }
 
     /// The ready combo in use, with back and forward to load another.
@@ -882,28 +892,22 @@ private struct GlassComboRow: View {
         let chosen = store.comboRowIsOn(row) ? current : store.rememberedMove(row)
         let moves = store.visibleTiles(for: row, keeping: chosen?.id)
 
-        let bubbleOut = settings && shown && isOut
+        // Advanced mode: no tiles, the row's gestures on the bubble instead.
+        let bubbleHeight = settings ? listBubbleHeight : Self.height
         ZStack(alignment: .topLeading) {
-            if settings && shown {
-                gestureList
-                    // Full size inside, so nothing reflows while it grows.
-                    .frame(width: listWidth, height: settingsHeight, alignment: .topLeading)
-                    .opacity(contentShown && named ? 1 : 0)
-                    .frame(width: isOut ? listWidth : Self.button,
-                           height: isOut ? settingsHeight : Self.height, alignment: .topLeading)
-                    .clipped()
-                    .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .glassEntrance(materialize: false)
-                    .glassMorph("settings.\(row.rawValue)", in: glass)
-                    // Starts right under the button, ends below the row.
-                    .offset(y: isOut ? Self.height + gap : 0)
-            }
             if shown {
-                tiles(moves: moves, current: current)
-                    // Full width inside, so the names never reflow while it grows.
-                    .frame(width: Self.tilesWidth, height: Self.height, alignment: .leading)
+                Group {
+                    if settings {
+                        gestureBubble(moves: moves, current: current)
+                    } else {
+                        tiles(moves: moves, current: current)
+                    }
+                }
+                    // Full size inside, so nothing reflows while it grows.
+                    .frame(width: Self.tilesWidth, height: bubbleHeight, alignment: .topLeading)
                     .opacity(contentShown && named ? 1 : 0)
-                    .frame(width: isOut ? Self.tilesWidth : Self.button, height: Self.height, alignment: .leading)
+                    .frame(width: isOut ? Self.tilesWidth : Self.button,
+                           height: isOut ? bubbleHeight : Self.height, alignment: .topLeading)
                     .clipped()
                     .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .glassEntrance(materialize: false)
@@ -934,9 +938,9 @@ private struct GlassComboRow: View {
             .accessibilityLabel(row.title)
             .accessibilityValue(lit ? "On" : "Off")
         }
-        // The row makes room for the bubble in the same spring.
+        // The row makes room for a taller bubble in the same spring.
         .frame(width: listWidth,
-               height: bubbleOut ? Self.height + gap + settingsHeight : Self.height,
+               height: shown && isOut ? max(bubbleHeight, Self.height) : Self.height,
                alignment: .topLeading)
     }
 
@@ -949,6 +953,37 @@ private struct GlassComboRow: View {
     private var settingsHeight: CGFloat {
         let gestures = row.gestures
         return CGFloat(gestures.count) * 31 + CGFloat(gestures.filter(needsSetup).count) * 18 + 8
+    }
+
+    private var listBubbleHeight: CGFloat { max(Self.height, settingsHeight + 26) }
+
+    /// Advanced mode: the row's title, a small menu to load a set, and its
+    /// gestures one by one.
+    private func gestureBubble(moves: [Move], current: Move?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Text(row.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Menu {
+                    ForEach(moves) { move in
+                        Button((move.id == current?.id ? "✓ " : "") + move.name) {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) { store.applyMove(move) }
+                        }
+                    }
+                } label: {
+                    Text(current?.name ?? "Custom").font(.system(size: 11))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .controlSize(.small)
+                .help("Load a set for \(row.title.lowercased())")
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            gestureList
+        }
     }
 
     private var gestureList: some View {

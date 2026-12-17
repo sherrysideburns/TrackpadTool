@@ -39,16 +39,24 @@ struct CombosPane: View {
         let groups = extraGroups
         if !groups.isEmpty {
             Text("More gestures").font(.system(size: 15, weight: .semibold)).padding(.top, 6)
-            ForEach(groups) { group in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        GestureArt(group.gestures.first(where: { !inRows.contains($0) }) ?? group.gestures[0], muted: true)
-                            .frame(width: 34, height: 22)
+            VStack(spacing: 0) {
+                ForEach(groups) { group in
+                    let list = group.gestures.filter { !inRows.contains($0) }
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(group.title).font(.system(size: 13, weight: .semibold))
+                        HStack(alignment: .top, spacing: 16) {
+                            GroupPicture(gesture: list.first ?? group.gestures[0])
+                            GestureList(gestures: list, app: app)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
                     }
-                    GestureList(gestures: group.gestures.filter { !inRows.contains($0) }, app: app)
+                    .padding(.vertical, 12)
+                    if group.id != groups.last?.id { Divider() }
                 }
             }
+            .padding(.horizontal, 16)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08)))
         }
     }
 
@@ -56,7 +64,9 @@ struct CombosPane: View {
         let issues = conflicts.issues(store: store)
         VStack(spacing: 0) {
             PaneHeader(title: "Combos",
-                       subtitle: "Choose what your trackpad does: one tile per row. Click ⓘ on a tile to see what it does.")
+                       subtitle: advanced
+                           ? "Choose what your trackpad does, gesture by gesture. Click a picture to switch a row on or off."
+                           : "Choose what your trackpad does: one tile per row. Click ⓘ on a tile to see what it does.")
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if !status.accessibilityTrusted {
@@ -100,7 +110,7 @@ struct CombosPane: View {
                         moreGestures
                     }
                     Text(advanced
-                         ? "A row that's off leaves those gestures to macOS. Under each row you can set every gesture yourself; the row then shows “Custom”."
+                         ? "A row that's off leaves those gestures to macOS. Beside each picture you set every gesture yourself; “Load a set” fills a row in one go."
                          : "A row that's off leaves those gestures to macOS. Want to set every gesture yourself? Turn on Advanced mode in General.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -157,23 +167,37 @@ private struct ComboRowView: View {
         let custom = on && current == nil
         let moves = store.visibleTiles(for: row, keeping: chosen?.id)
         VStack(alignment: .leading, spacing: 8) {
-            Text(row.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(on ? Color.primary : Color.secondary)
+            HStack {
+                Text(row.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                Spacer()
+                if store.settings.advancedMode {
+                    if on {
+                        // What the tiles did: load a ready set for this row.
+                        HStack(spacing: 6) {
+                            Text("Load a set").font(.caption).foregroundStyle(.secondary)
+                            Menu(custom ? "Custom" : (current?.name ?? "Custom")) {
+                                ForEach(moves) { move in
+                                    Button((chosen?.id == move.id ? "✓ " : "") + move.name) {
+                                        page.explained = nil
+                                        store.applyMove(move)
+                                    }
+                                }
+                            }
+                            .fixedSize()
+                            .controlSize(.small)
+                        }
+                    } else {
+                        Text("Off · left to macOS").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             if store.settings.advancedMode {
-                // Advanced mode: switch, the tiles in a column, and every
-                // gesture of the row to the right of them (was the Gestures page).
+                // Advanced mode: no tiles, the switch picture with every
+                // gesture of the row beside it.
                 HStack(alignment: .top, spacing: 16) {
                     rowSwitch(on: on)
-                    VStack(spacing: 8) {
-                        // Changed by hand: a Custom tile, first and chosen.
-                        if custom { tile(move: nil, selected: true, on: on) }
-                        ForEach(moves) { move in
-                            tile(move: move, selected: chosen?.id == move.id, on: on)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                    .opacity(on ? 1 : 0.45)
                     GestureList(gestures: row.gestures, app: app)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
@@ -277,6 +301,25 @@ private struct RowSwitch: View {
         .help(on ? "On: click to leave these gestures to macOS" : "Off: click to let TrackpadTool handle these gestures")
         .accessibilityLabel(row.title)
         .accessibilityValue(on ? "On" : "Off")
+    }
+}
+
+/// The picture of a gesture group without a switch (TipTap, edges, force
+/// press), the same size as a row's switch.
+private struct GroupPicture: View {
+    let gesture: Gesture
+
+    var body: some View {
+        GestureArt(gesture, muted: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(width: 92, height: 66)
+            .opacity(0.7)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.primary.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
+            .accessibilityHidden(true)
     }
 }
 
