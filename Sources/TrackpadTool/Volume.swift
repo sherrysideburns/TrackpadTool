@@ -333,7 +333,7 @@ private struct VolumeHUDView: View {
                     Image(systemName: symbol)
                         .font(.system(size: 20, weight: .semibold))
                         .frame(width: VolumeHUD.button, height: VolumeHUD.button)
-                        .glassSurface(in: Circle())
+                        .glassSurface(.panel, in: Circle())
                         .glassEntrance(materialize: true)
                         .glassMorph("button", in: glass)
                 }
@@ -364,7 +364,7 @@ private struct VolumeHUDView: View {
                     }
                     .padding(.horizontal, 18)
                     .frame(width: VolumeHUD.barWidth, height: VolumeHUD.button)
-                    .glassSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .glassSurface(.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     // Pulled out of the button: it melts from its neighbour.
                     .glassEntrance(materialize: false)
                     .glassMorph("bar", in: glass)

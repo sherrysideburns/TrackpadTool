@@ -5,7 +5,11 @@
 import AppKit
 import SwiftUI
 
-enum GlassLook { case regular, clear }
+enum GlassLook {
+    case regular, clear
+    /// Floating panels and HUDs: Control Center's look (see GlassSurface).
+    case panel
+}
 
 enum GlassMotion {
     /// Opening and morphing: a little overshoot.
@@ -34,9 +38,9 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             // The system handles Reduce Transparency and Increase Contrast here.
-            content
+            inside(content)
                 .glassEffect(glass, in: shape)
-                .background(shape.fill(Color.black.opacity(look == .clear ? dimming : 0)))
+                .background(shape.fill(Color.black.opacity(dim)))
         } else {
             fallback(content)
         }
@@ -45,8 +49,24 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
         #endif
     }
 
+    /// `.panel`: light glass (it bends the colours behind it most and has lit
+    /// rims) over a light grey tint, with white content, like Control Center.
+    private var dim: Double {
+        switch look {
+        case .clear: return dimming
+        case .panel: return 0.2
+        case .regular: return 0
+        }
+    }
+
+    @ViewBuilder
+    private func inside(_ content: Content) -> some View {
+        if look == .panel { content.environment(\.colorScheme, .dark) } else { content }
+    }
+
     private func fallback(_ content: Content) -> some View {
-        content
+        inside(content)
+            .background(shape.fill(Color.black.opacity(look == .panel ? 0.3 : 0)))
             .background(shape.fill((tint ?? .clear).opacity(0.25)))
             .background(shape.fill(fallbackFill))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
@@ -60,7 +80,7 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
     #if compiler(>=6.2)
     @available(macOS 26.0, *)
     private var glass: Glass {
-        let base: Glass = look == .clear ? .clear : .regular
+        let base: Glass = look == .clear ? .clear : .regular   // .panel is regular glass
         return base.tint(tint).interactive(interactive)
     }
     #endif

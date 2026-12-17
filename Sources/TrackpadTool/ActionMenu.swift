@@ -97,6 +97,8 @@ struct LazyPullDown: NSViewRepresentable {
 
     private func update(_ button: NSPopUpButton, context: Context) {
         context.coordinator.build = build
+        // On glass with white content (dark scheme), a dark button.
+        button.appearance = context.environment.colorScheme == .dark ? NSAppearance(named: .darkAqua) : nil
         button.controlSize = context.environment.controlSize == .small ? .small
             : context.environment.controlSize == .mini ? .mini : .regular
         button.font = .systemFont(ofSize: NSFont.systemFontSize(for: button.controlSize))

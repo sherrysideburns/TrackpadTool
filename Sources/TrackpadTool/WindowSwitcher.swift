@@ -217,7 +217,7 @@ struct SwitcherView: View {
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: model.selected)
         .padding(WindowSwitcher.padding)
-        .glassSurface(in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .glassSurface(.panel, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .padding(glassMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

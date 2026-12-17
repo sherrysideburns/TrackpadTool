@@ -119,7 +119,7 @@ private struct HUDView: View {
                 .padding(.trailing, 20)
                 .frame(height: 60)
                 .opacity(model.contentShown ? 1 : 0)
-                .glassSurface(in: Capsule())
+                .glassSurface(.panel, in: Capsule())
                 .glassEntrance(materialize: true)
             }
         }

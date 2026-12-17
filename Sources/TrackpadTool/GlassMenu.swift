@@ -569,7 +569,7 @@ extension View {
     /// blurs what's behind it, so the text on it stays readable; clear glass
     /// left the background sharp and noisy.
     func menuGlass<S: InsettableShape>(interactive: Bool = false, in shape: S) -> some View {
-        glassSurface(.regular, interactive: interactive, in: shape)
+        glassSurface(.panel, interactive: interactive, in: shape)
     }
 }
 
@@ -646,12 +646,13 @@ private struct GlassComboRow: View {
                 if store.comboRowIsOn(row) { switchOff() } else { switchOn() }
             } label: {
                 GestureArt(row: row, muted: !lit)
-                    .padding(14)
+                    .padding(20)   // fits inside the lit circle
                     .frame(width: Self.button, height: Self.height)
-                    // On: lit white like Control Center, the gesture in blue.
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    // On: a white circle behind the gesture, like Wi-Fi in
+                    // Control Center; the button itself stays glass.
+                    .background(Circle()
                         .fill(Color.white)
-                        .padding(4)
+                        .frame(width: 56, height: 56)
                         .opacity(lit ? 1 : 0))
                     .opacity(contentShown ? (lit ? 1 : 0.6) : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -864,11 +865,11 @@ private struct GlassGroupRow: View {
                 if store.groupIsOn(group) && store.settings.enabled { switchOff() } else { switchOn() }
             } label: {
                 GestureArt(gestures.first ?? .threeClick, muted: !lit)
-                    .padding(14)
+                    .padding(20)   // fits inside the lit circle
                     .frame(width: Self.button, height: Self.button)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .background(Circle()
                         .fill(Color.white)
-                        .padding(4)
+                        .frame(width: 56, height: 56)
                         .opacity(lit ? 1 : 0))
                     .opacity(contentShown ? (lit ? 1 : 0.6) : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
