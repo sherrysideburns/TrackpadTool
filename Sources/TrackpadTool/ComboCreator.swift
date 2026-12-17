@@ -4,18 +4,18 @@ import UniformTypeIdentifiers
 
 // MARK: - Combo creator (Advanced)
 //
-// Create: pick rows of your current setup and save them as a combo; each
-// row becomes a tile on Combos. Ready-made, My combos and Imported: every
-// tile with an eye to show or hide it on Combos; your own and imported
-// combos can be exported and deleted.
+// Create: every row with your current setup and all its tiles (ready-made,
+// your own, imported). Pick one per row and save them as a combo; a row
+// saved from your setup becomes a tile named after the combo. Every tile
+// has an eye to show or hide it on Combos; tiles of your own and imported
+// ones can also be deleted. My combos and Imported: the combos themselves.
 
 enum CreatorTab: String, CaseIterable, Identifiable {
-    case create, ready, mine, imported
+    case create, mine, imported
     var id: String { rawValue }
     var title: String {
         switch self {
         case .create: return "Create"
-        case .ready: return "Ready-made"
         case .mine: return "My combos"
         case .imported: return "Imported"
         }
@@ -26,7 +26,8 @@ enum CreatorTab: String, CaseIterable, Identifiable {
 final class ComboCreatorState: ObservableObject {
     static let shared = ComboCreatorState()
     @Published var tab: CreatorTab = .create
-    @Published var selection: Set<MoveRow> = []
+    /// Per row what goes in the combo: "setup" (your current setup) or a tile's id.
+    @Published var picks: [MoveRow: String] = [:]
     @Published var name = ""
     @Published var error: String?
     @Published var message: String?
@@ -82,7 +83,6 @@ struct ComboCreatorPane: View {
                 VStack(alignment: .leading, spacing: 12) {
                     switch state.tab {
                     case .create: CreateTab()
-                    case .ready: readyTab
                     case .mine: userTab(.mine)
                     case .imported: userTab(.imported)
                     }
@@ -93,19 +93,6 @@ struct ComboCreatorPane: View {
             }
         }
         .onAppear { store.moveOldComboFiles() }
-    }
-
-    // MARK: Ready-made
-
-    private var readyTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Built in: show or hide them on Combos.")
-                .font(.callout).foregroundStyle(.secondary)
-            // Per gesture, in the same order as on Combos.
-            ForEach(MoveRow.allCases) { row in
-                ComboCard(title: row.title, detail: nil, moves: MoveCatalog.moves(for: row), onExport: nil, onDelete: nil)
-            }
-        }
     }
 
     // MARK: My combos, Imported
@@ -124,7 +111,7 @@ struct ComboCreatorPane: View {
                       detail: (source == .mine ? "Saved " : "Imported ")
                         + combo.date.formatted(date: .abbreviated, time: .omitted)
                         + (source == .imported ? (combo.createdWith.map { " · made with TrackpadTool \($0)" } ?? "") : ""),
-                      moves: combo.moves,
+                      moves: store.comboMoves(combo),
                       onExport: { export(combo) },
                       onDelete: { delete(combo) })
         }
@@ -209,53 +196,92 @@ private struct CreateTab: View {
     @ObservedObject private var state = ComboCreatorState.shared
 
     var body: some View {
-        let count = state.selection.filter { store.comboRowIsOn($0) }.count
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "square.and.arrow.down.on.square")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.secondary)
-                TextField("Name, like My work setup", text: $state.name)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: state.name) { _ in state.error = nil }
-                Text("\(count) \(count == 1 ? "row" : "rows") selected")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize()
-                Button("Save combo") { save() }
-                    .keyboardShortcut(.defaultAction)
+        let picked = MoveRow.allCases.filter { pickName($0) != nil }
+        VStack(alignment: .leading, spacing: 12) {
+            // The combo: its name, what's picked per row, and Save.
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.stack.3d.up")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                    TextField("Combo name, like My work setup", text: $state.name)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: state.name) { _ in state.error = nil }
+                    Text("\(picked.count) of \(MoveRow.allCases.count) rows")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize()
+                    Button("Save combo") { save() }
+                        .keyboardShortcut(.defaultAction)
+                }
+                FlowChips(items: MoveRow.allCases.map { row in
+                    (text: "\(row.title) · \(pickName(row) ?? "none")", on: pickName(row) != nil)
+                })
+                if let e = state.error {
+                    Text(e).font(.caption).foregroundStyle(.red)
+                }
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
-            Text(state.error ?? " ")
-                .font(.caption).foregroundStyle(.red)
-                .padding(.top, 4)
-                .padding(.bottom, 4)
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.15)))
+            Text("Pick one tile per row for the combo. Your setup is saved as a new tile with the combo's name. The eye shows or hides a tile on Combos; tiles of your own and imported ones can be deleted.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(MoveRow.allCases) { row in
-                Divider()
                 CreateRow(row: row)
             }
         }
     }
 
+    /// What's picked for a row, by name, or nil.
+    private func pickName(_ row: MoveRow) -> String? {
+        guard let pick = state.picks[row] else { return nil }
+        if pick == "setup" { return store.comboRowIsOn(row) ? "Your setup" : nil }
+        return store.findMove(pick)?.name
+    }
+
     private func save() {
         let name = state.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rows = MoveRow.allCases.filter { state.selection.contains($0) && store.comboRowIsOn($0) }
         guard !name.isEmpty else { state.error = "Enter a name first."; return }
-        guard !rows.isEmpty else { state.error = "Select at least one row."; return }
-        guard let combo = store.saveCombo(named: name, rows: rows) else {
-            state.error = "These rows have nothing to save."
+        guard MoveRow.allCases.contains(where: { pickName($0) != nil }) else {
+            state.error = "Pick a tile in at least one row."
+            return
+        }
+        guard let combo = store.saveCombo(named: name, picks: state.picks) else {
+            state.error = "Nothing to save in the rows you picked."
             return
         }
         state.name = ""
-        state.selection = []
+        state.picks = [:]
         state.error = nil
-        state.message = "Saved “\(combo.name)”: its tiles are on the Combos page."
+        state.message = "Saved “\(combo.name)”."
+            + (combo.tiles.isEmpty ? "" : " Your setup is now a tile with that name on Combos.")
         state.tab = .mine
     }
 }
 
-/// One row: its gesture picture and your setup as a tile to select.
+/// Small chips that wrap: what's picked per row.
+private struct FlowChips: View {
+    let items: [(text: String, on: Bool)]
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 6, alignment: .leading)],
+                  alignment: .leading, spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                Text(item.text)
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(item.on ? Color.accentColor : Color.secondary)
+                    .background(Capsule().fill(item.on ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06)))
+            }
+        }
+    }
+}
+
+/// One row: its gesture picture, your setup as the first tile (with a
+/// dashed edge), then every tile of the row. Click one to pick it for the
+/// combo; click again to unpick.
 private struct CreateRow: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject private var state = ComboCreatorState.shared
@@ -263,61 +289,180 @@ private struct CreateRow: View {
 
     var body: some View {
         let on = store.comboRowIsOn(row)
-        let selected = on && state.selection.contains(row)
         let current = store.currentMove(row)
         VStack(alignment: .leading, spacing: 8) {
-            Text(row.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(on ? Color.primary : Color.secondary)
-            HStack(alignment: .center, spacing: 16) {
+            HStack {
+                Text(row.title).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("Pick one for the combo").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 14) {
                 GestureArt(row: row, muted: true)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .frame(width: 92, height: 66)
-                    .opacity(on ? 1 : 0.4)
+                    .frame(width: 80, height: 66)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.07)))
-                Button {
-                    guard on else { return }
-                    if selected { state.selection.remove(row) } else { state.selection.insert(row) }
-                    state.error = nil
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 4) {
-                            Text(on ? "Your setup" : "Off").font(.system(size: 13, weight: .semibold))
-                            if on, let m = current {
-                                Text("· \(m.name)").font(.system(size: 13)).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 20)
-                        }
-                        ForEach(on ? store.setupLines(row) : ["macOS as usual"], id: \.self) { line in
-                            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 8) {
+                        setupTile(on: on, current: current)
+                        ForEach(store.allTiles(for: row)) { move in
+                            PickTile(move: move, picked: state.picks[row] == move.id) { toggle(move.id) }
                         }
                     }
-                    .padding(10)
-                    .frame(width: 210, alignment: .leading)
-                    .frame(minHeight: 66)
-                    .background(RoundedRectangle(cornerRadius: 10)
-                        .fill(selected ? Color.accentColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor)))
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: selected ? 2 : 1))
-                    .overlay(alignment: .topTrailing) {
-                        if on {
-                            Image(systemName: selected ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 16))
-                                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                                .padding(8)
-                        }
-                    }
-                    .opacity(on ? 1 : 0.45)
-                    .contentShape(Rectangle())
+                    .padding(.vertical, 2)
                 }
-                .buttonStyle(.plain)
-                .help(on ? "Select to save this row in the combo" : "Switch this row on on the Combos page to save it")
-                .accessibilityValue(selected ? "Selected" : "Not selected")
-                Spacer()
             }
         }
-        .padding(.vertical, 12)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08)))
+    }
+
+    private func toggle(_ pick: String) {
+        state.error = nil
+        if state.picks[row] == pick { state.picks[row] = nil } else { state.picks[row] = pick }
+    }
+
+    private func setupTile(on: Bool, current: Move?) -> some View {
+        let picked = on && state.picks[row] == "setup"
+        return Button {
+            guard on else { return }
+            toggle("setup")
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14))
+                    .foregroundStyle(picked ? Color.accentColor : Color.secondary)
+                Text("Your setup").font(.system(size: 12, weight: .semibold))
+                ForEach((on ? store.setupLines(row) : ["off · macOS as usual"]).prefix(3), id: \.self) { line in
+                    Text(line).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if on, let m = current {
+                    Text("same as \(m.name)").font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                }
+            }
+            .padding(9)
+            .frame(width: 140, alignment: .topLeading)
+            .frame(minHeight: 86, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 10)
+                .fill(picked ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(picked ? Color.accentColor : Color.secondary.opacity(0.5),
+                              style: StrokeStyle(lineWidth: picked ? 2 : 1.2, dash: picked ? [] : [4, 3])))
+            .overlay(alignment: .bottomTrailing) { pickMark(picked).opacity(on ? 1 : 0) }
+            .opacity(on ? 1 : 0.5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Your current setup: saved as a new tile with the combo's name"
+                 : "This row is off on Combos: switch it on to save your setup")
+        .accessibilityLabel("Your setup")
+        .accessibilityValue(picked ? "Picked" : "Not picked")
+    }
+}
+
+/// The round mark in a tile's corner: picked for the combo or not.
+private func pickMark(_ picked: Bool) -> some View {
+    Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+        .font(.system(size: 14))
+        .foregroundStyle(picked ? Color.accentColor : Color.secondary.opacity(0.6))
+        .padding(6)
+}
+
+/// A tile on Combo creator: click to pick it for the combo; ⓘ, an eye to
+/// show or hide it on Combos, and for tiles of your own or imported a bin.
+private struct PickTile: View {
+    @EnvironmentObject var store: SettingsStore
+    @ObservedObject private var state = ComboCreatorState.shared
+    let move: Move
+    let picked: Bool
+    let onPick: () -> Void
+
+    var body: some View {
+        let hidden = store.isHidden(move.id)
+        let explaining = state.explained == move.id
+        let own = store.canDelete(move)
+        Button(action: onPick) {
+            VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: move.symbol)
+                    .font(.system(size: 14))
+                    .foregroundStyle(picked ? Color.accentColor : Color.secondary)
+                Text(move.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(move.summary).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+                if own {
+                    Text(move.summary == "imported" ? "Imported" : "Yours")
+                        .font(.system(size: 9.5))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(9)
+            .padding(.top, 14)
+            .frame(width: 140, alignment: .topLeading)
+            .frame(minHeight: 86, alignment: .topLeading)
+            .opacity(hidden ? 0.45 : 1)
+            .background(RoundedRectangle(cornerRadius: 10)
+                .fill(picked ? Color.accentColor.opacity(0.12) : Color(nsColor: .windowBackgroundColor).opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(picked ? Color.accentColor : Color.primary.opacity(0.15),
+                              style: StrokeStyle(lineWidth: picked ? 2 : 1, dash: own && !picked ? [5, 3] : [])))
+            .overlay(alignment: .bottomTrailing) { pickMark(picked) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 2) {
+                if own {
+                    iconButton("trash", tint: .red, help: "Delete this tile") { delete() }
+                }
+                iconButton(hidden ? "eye.slash" : "eye", tint: hidden ? .secondary : .accentColor,
+                           help: hidden ? "Hidden on Combos: click to show" : "Shown on Combos: click to hide") {
+                    store.setHidden([move.id], !hidden)
+                }
+            }
+            .padding(3)
+        }
+        .overlay(alignment: .topLeading) {
+            iconButton("info", tint: explaining ? .accentColor : .secondary, help: "What this tile does") {
+                if !explaining { state.explained = move.id }
+            }
+            .padding(3)
+            .popover(isPresented: Binding(
+                get: { explaining },
+                set: { open in if !open && state.explained == move.id { state.explained = nil } }
+            ), arrowEdge: .bottom) {
+                MoveExplanation(row: move.row, move: move)
+                    .environmentObject(store)
+            }
+        }
+        .help(move.summary)
+        .accessibilityValue(picked ? "Picked" : "Not picked")
+    }
+
+    private func iconButton(_ symbol: String, tint: Color, help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.primary.opacity(0.07)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private func delete() {
+        let alert = NSAlert()
+        alert.messageText = "Delete the tile “\(move.name)”?"
+        alert.informativeText = "It disappears from \(move.row.title) on Combos. This can’t be undone."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        for (row, id) in state.picks where id == move.id { state.picks[row] = nil }
+        store.deleteTile(move)
     }
 }
 

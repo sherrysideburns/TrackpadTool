@@ -17,8 +17,11 @@ struct UserCombo: Codable, Identifiable, Equatable {
     var source: Source
     var date: Date = Date()
     var createdWith: String?
-    /// Row → gesture key → action.
+    /// Row → gesture key → action: the tiles this combo added (named after it).
     var tiles: [String: [String: ActionConfig]]
+    /// Row → id of a tile that already existed (ready-made or your own),
+    /// picked for this combo on Combo creator. No new tile for those rows.
+    var picks: [String: String]? = nil
 
     var rows: [MoveRow] { MoveRow.allCases.filter { tiles[$0.rawValue] != nil } }
 
@@ -102,7 +105,65 @@ extension SettingsStore {
         }
     }
 
+    /// Every tile of a combo: the ones it added and the ones it picked.
+    func comboMoves(_ combo: UserCombo) -> [Move] {
+        MoveRow.allCases.compactMap { row in
+            if let m = combo.move(row) { return m }
+            if let id = combo.picks?[row.rawValue] { return findMove(id) }
+            return nil
+        }
+    }
+
+    /// The tile of your own or imported a Move belongs to can be deleted;
+    /// ready-made tiles can't (only hidden).
+    func canDelete(_ move: Move) -> Bool { move.comboID != nil }
+
+    /// Deletes one tile of your own or imported. Its combo goes too once
+    /// it holds nothing else.
+    func deleteTile(_ move: Move) {
+        guard let cid = move.comboID, let i = settings.userCombos.firstIndex(where: { $0.id == cid }) else { return }
+        var s = settings
+        s.userCombos[i].tiles[move.row.rawValue] = nil
+        if s.userCombos[i].tiles.isEmpty && (s.userCombos[i].picks ?? [:]).isEmpty {
+            s.userCombos.remove(at: i)
+        }
+        s.hiddenTiles.removeAll { $0 == move.id }
+        for (row, id) in s.comboChoices where id == move.id { s.comboChoices[row] = nil }
+        settings = s
+        Log.breadcrumb("Combo creator: deleted a tile")
+    }
+
     // MARK: Saving, deleting
+
+    /// Saves a combo from Combo creator: per row either your current setup
+    /// ("setup", which becomes a new tile named after the combo) or a tile
+    /// that already exists (its id).
+    @discardableResult
+    func saveCombo(named name: String, picks: [MoveRow: String]) -> UserCombo? {
+        var tiles: [String: [String: ActionConfig]] = [:]
+        var refs: [String: String] = [:]
+        for row in MoveRow.allCases {
+            guard let pick = picks[row] else { continue }
+            if pick == "setup" {
+                guard comboRowIsOn(row) else { continue }
+                var raw: [String: ActionConfig] = [:]
+                for g in row.gestures { if let c = settings.bindings[g.key], c.kind != .macDefault { raw[g.key] = c } }
+                if !raw.isEmpty { tiles[row.rawValue] = raw }
+            } else if findMove(pick) != nil {
+                refs[row.rawValue] = pick
+            }
+        }
+        guard !tiles.isEmpty || !refs.isEmpty else { return nil }
+        let combo = UserCombo(name: uniqueComboName(name), source: .mine, createdWith: Self.appVersion,
+                              tiles: tiles, picks: refs.isEmpty ? nil : refs)
+        var s = settings
+        s.userCombos.insert(combo, at: 0)
+        // Rows saved from your setup now show the new tile as chosen.
+        for row in combo.rows { s.comboChoices[row.rawValue] = "user.\(combo.id).\(row.rawValue)" }
+        settings = s
+        Log.breadcrumb("Combo creator: saved a combo with \(tiles.count) new tile(s), \(refs.count) picked")
+        return combo
+    }
 
     /// A name not used yet by another combo of yours: "Name", "Name 2"…
     func uniqueComboName(_ name: String) -> String {
@@ -215,11 +276,14 @@ extension SettingsStore {
         var bindings: [String: ActionConfig] = [:]
         var modules: [String: Bool] = [:]
         var parts: [String] = []
-        for row in combo.rows {
+        for move in comboMoves(combo) {
+            let row = move.row
             modules[row.module.rawValue] = true
             if !parts.contains(row.part.rawValue) { parts.append(row.part.rawValue) }
-            for (key, c) in combo.tiles[row.rawValue] ?? [:] {
-                bindings[key] = c
+            for g in row.gestures {
+                let c = move.config(for: g)
+                guard c.kind != .macDefault else { continue }
+                bindings[g.key] = c
                 if let m = c.kind.module { modules[m.rawValue] = true }
             }
         }
