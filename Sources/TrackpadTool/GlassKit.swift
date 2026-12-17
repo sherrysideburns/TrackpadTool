@@ -42,6 +42,9 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
                 inside(content)
                     .glassEffect(glass, in: shape)
                     .background(shape.fill(Color.black.opacity(look == .clear ? dimming : 0)))
+                    // Panel glass a little lighter than plain dark glass
+                    // (about 15%), closer to Control Center.
+                    .background(shape.fill(Color.white.opacity(look == .panel ? 0.15 : 0)))
             )
         } else {
             fallback(content)
