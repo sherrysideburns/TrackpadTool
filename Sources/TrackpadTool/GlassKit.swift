@@ -54,7 +54,10 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
     private var dim: Double {
         switch look {
         case .clear: return dimming
-        case .panel: return 0.2
+        // Control Center's tone over a white window is a middle grey: the
+        // light glass brightens what's under it, so the tint has to be strong
+        // enough to keep white text readable there (0.2 was milky white).
+        case .panel: return 0.4
         case .regular: return 0
         }
     }
