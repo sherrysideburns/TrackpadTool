@@ -153,14 +153,29 @@ struct SettingsView: View {
     }
 }
 
+/// Which sidebar bubble is breathing after a click.
+private final class SidebarPulse: ObservableObject {
+    static let shared = SidebarPulse()
+    @Published var pane: Pane?
+}
+
 /// The sidebar: the page you're on sits in a Liquid Glass bubble that
-/// glides to the page you click (a plain highlight before macOS 26).
+/// glides to the page you click and breathes once (grows, then settles
+/// with a small bounce). Its icon and name sit on top of the glass.
 private struct GlassSidebar: View {
     @ObservedObject var nav: NavigationModel
+    @ObservedObject private var pulse = SidebarPulse.shared
     let main: [Pane]
     let advanced: [Pane]
     let selected: Pane
     @Namespace private var bubble
+
+    init(nav: NavigationModel, main: [Pane], advanced: [Pane], selected: Pane) {
+        self.nav = nav
+        self.main = main
+        self.advanced = advanced
+        self.selected = selected
+    }
 
     var body: some View {
         ScrollView {
@@ -183,35 +198,49 @@ private struct GlassSidebar: View {
         }
     }
 
+    @ViewBuilder
     private func item(_ p: Pane) -> some View {
         let on = p == selected
-        return Button {
-            guard nav.pane != p else { return }
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { nav.pane = p }
-        } label: {
-            Label {
-                Text(p.title).font(.system(size: 13, weight: on ? .semibold : .regular))
-            } icon: {
-                Image(systemName: p.symbol)
-                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
-                    .frame(width: 20)
+        let label = Label {
+            Text(p.title).font(.system(size: 13, weight: on ? .semibold : .regular))
+        } icon: {
+            Image(systemName: p.symbol)
+                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                .frame(width: 20)
+        }
+        .foregroundStyle(Color.primary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Capsule())
+
+        Button { pick(p) } label: {
+            if on {
+                // The glass on the item itself: its text is drawn on the glass.
+                label
+                    .glassSurface(.regular, tint: Color.accentColor.opacity(0.12), interactive: true, in: Capsule())
+                    .glassMorph("sidebar.bubble", in: bubble)
+            } else {
+                label
             }
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if on {
-                    Capsule()
-                        .fill(Color.clear)
-                        .glassSurface(.regular, tint: Color.accentColor.opacity(0.12), interactive: true, in: Capsule())
-                        .glassMorph("sidebar.bubble", in: bubble)
-                }
-            }
-            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .scaleEffect(pulse.pane == p ? 1.07 : 1)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func pick(_ p: Pane) {
+        if nav.pane != p {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { nav.pane = p }
+        }
+        // Breathe: grow quickly, then settle back with a small bounce.
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        withAnimation(.spring(response: 0.16, dampingFraction: 0.7)) { pulse.pane = p }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.45)) {
+                if SidebarPulse.shared.pane == p { SidebarPulse.shared.pane = nil }
+            }
+        }
     }
 }
 
