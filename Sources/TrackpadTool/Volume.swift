@@ -19,12 +19,12 @@ enum SystemVolume {
         return id
     }
 
-    private static var volumeAddress = AudioObjectPropertyAddress(
+    private static let volumeAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
         mScope: kAudioDevicePropertyScopeOutput,
         mElement: kAudioObjectPropertyElementMain)
 
-    private static var muteAddress = AudioObjectPropertyAddress(
+    private static let muteAddress = AudioObjectPropertyAddress(
         mSelector: kAudioDevicePropertyMute,
         mScope: kAudioDevicePropertyScopeOutput,
         mElement: kAudioObjectPropertyElementMain)
@@ -32,40 +32,45 @@ enum SystemVolume {
     /// 0…1, or nil when the output has no volume of its own (some HDMI and
     /// digital outputs).
     static func get() -> Float? {
-        guard let device = outputDevice(), AudioObjectHasProperty(device, &volumeAddress) else { return nil }
+        var address = volumeAddress
+        guard let device = outputDevice(), AudioObjectHasProperty(device, &address) else { return nil }
         var value = Float32(0)
         var size = UInt32(MemoryLayout<Float32>.size)
-        guard AudioObjectGetPropertyData(device, &volumeAddress, 0, nil, &size, &value) == noErr else { return nil }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
         return value
     }
 
     /// Whether the volume of the current output can be changed.
     static var canSet: Bool {
-        guard let device = outputDevice(), AudioObjectHasProperty(device, &volumeAddress) else { return false }
+        var address = volumeAddress
+        guard let device = outputDevice(), AudioObjectHasProperty(device, &address) else { return false }
         var settable = DarwinBoolean(false)
-        return AudioObjectIsPropertySettable(device, &volumeAddress, &settable) == noErr && settable.boolValue
+        return AudioObjectIsPropertySettable(device, &address, &settable) == noErr && settable.boolValue
     }
 
     static func set(_ level: Float, on given: AudioDeviceID? = nil) {
         guard let device = given ?? outputDevice() else { return }
         var value = Float32(min(max(level, 0), 1))
         let size = UInt32(MemoryLayout<Float32>.size)
-        let status = AudioObjectSetPropertyData(device, &volumeAddress, 0, nil, size, &value)
+        var address = volumeAddress
+        let status = AudioObjectSetPropertyData(device, &address, 0, nil, size, &value)
         if status != noErr { Log.warn("Volume couldn't be set (CoreAudio \(status))") }
     }
 
     static var isMuted: Bool {
-        guard let device = outputDevice(), AudioObjectHasProperty(device, &muteAddress) else { return false }
+        var address = muteAddress
+        guard let device = outputDevice(), AudioObjectHasProperty(device, &address) else { return false }
         var value = UInt32(0)
         var size = UInt32(MemoryLayout<UInt32>.size)
-        guard AudioObjectGetPropertyData(device, &muteAddress, 0, nil, &size, &value) == noErr else { return false }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return false }
         return value != 0
     }
 
     static func setMuted(_ muted: Bool, on given: AudioDeviceID? = nil) {
-        guard let device = given ?? outputDevice(), AudioObjectHasProperty(device, &muteAddress) else { return }
+        var address = muteAddress
+        guard let device = given ?? outputDevice(), AudioObjectHasProperty(device, &address) else { return }
         var value = UInt32(muted ? 1 : 0)
-        AudioObjectSetPropertyData(device, &muteAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
     }
 }
 
@@ -108,13 +113,43 @@ final class VolumeSlider {
         // A tiny change isn't worth a call to the audio system.
         guard abs(level - lastSet) >= 0.004 || level == 0 || level == 1, level != lastSet else { return }
         lastSet = level
-        SystemVolume.set(level, on: device)
+        var unmute = false
         if muted && level > 0 {
             // Turning the volume up unmutes, as the volume keys do.
-            SystemVolume.setMuted(false, on: device)
+            unmute = true
             muted = false
         }
+        apply(level, unmute: unmute)
         VolumeHUD.shared.show(level: level, muted: muted)
+    }
+
+    // Setting the volume can take a while (Bluetooth speakers especially):
+    // done on its own queue, only the newest level, never on the main thread.
+    private let audioQueue = DispatchQueue(label: "TrackpadTool.volume", qos: .userInteractive)
+    private let audioLock = NSLock()
+    private var queuedLevel: Float?
+    private var queuedUnmute = false
+
+    private func apply(_ level: Float, unmute: Bool) {
+        audioLock.lock()
+        let idle = queuedLevel == nil
+        queuedLevel = level
+        if unmute { queuedUnmute = true }
+        audioLock.unlock()
+        guard idle else { return }   // the queue picks up the newest level
+        let device = self.device
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.audioLock.lock()
+            let level = self.queuedLevel
+            let unmute = self.queuedUnmute
+            self.queuedLevel = nil
+            self.queuedUnmute = false
+            self.audioLock.unlock()
+            guard let level = level else { return }
+            SystemVolume.set(level, on: device)
+            if unmute { SystemVolume.setMuted(false, on: device) }
+        }
     }
 
     /// The fingers lifted.
@@ -201,9 +236,12 @@ final class VolumeHUD {
     private func bubble(delta: CGFloat) {
         // Faster changes pull the drop longer, like a raindrop running down glass.
         let pull = max(-0.7, min(0.7, delta * 14))
-        animate(.spring(response: 0.22, dampingFraction: 0.6)) {
-            model.moving = true
-            model.stretch = pull
+        // Only a visible change starts a new spring (not every tiny step).
+        if !model.moving || abs(pull - model.stretch) > 0.08 {
+            animate(.spring(response: 0.22, dampingFraction: 0.6)) {
+                if !model.moving { model.moving = true }
+                model.stretch = pull
+            }
         }
         settleWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -347,7 +385,7 @@ private struct VolumeThumb: View {
                 .opacity(moving ? 0 : 1)
             if moving {
                 Capsule().fill(Color.white.opacity(0.001))
-                    .glassSurface(.clear, interactive: true, dimming: 0, in: Capsule())
+                    .glassSurface(.clear, dimming: 0, in: Capsule())
                     .transition(.opacity)
             }
         }

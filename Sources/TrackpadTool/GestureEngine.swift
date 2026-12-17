@@ -11,6 +11,8 @@ final class GestureEngine {
     private var switcherSession = false
     /// A volume slider is following the fingers.
     private var sliderSession = false
+    /// Slider movement not handled yet (trackpad thread → main thread).
+    private let slideDeltas = SlideDeltas()
 
     private var store: SettingsStore { SettingsStore.shared }
 
@@ -20,7 +22,17 @@ final class GestureEngine {
     private var pollTimer: Timer?
 
     private init() {
+        let slides = slideDeltas
         recognizer.onEvent = { event in
+            // Slider movement comes about 100 times a second: add it up and
+            // hand the main thread one total whenever it's ready, instead of
+            // queueing every frame (which piled up and made the slider lag).
+            if case .slide(let dy) = event {
+                if slides.add(dy) {
+                    DispatchQueue.main.async { GestureEngine.shared.handle(.slide(slides.take())) }
+                }
+                return
+            }
             DispatchQueue.main.async { GestureEngine.shared.handle(event) }
         }
         let r = recognizer
@@ -705,5 +717,30 @@ final class TapThread {
         thread.start()
         ready.wait()
         runLoop = loop!
+    }
+}
+
+/// Adds up slider movement between the trackpad's thread and the main thread.
+final class SlideDeltas {
+    private let lock = NSLock()
+    private var total: Float = 0
+    private var pending = false
+
+    /// Adds movement; true when the main thread has to be told (nothing pending).
+    func add(_ dy: Float) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        total += dy
+        if pending { return false }
+        pending = true
+        return true
+    }
+
+    /// Everything since the last take.
+    func take() -> Float {
+        lock.lock(); defer { lock.unlock() }
+        let t = total
+        total = 0
+        pending = false
+        return t
     }
 }
