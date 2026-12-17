@@ -48,16 +48,20 @@ final class GlassMenuState: ObservableObject {
     }
 
     /// The tiles slide out from under the button in one spring (about
-    /// 0.5 s); the names fade in on the way. `commit` runs at the end.
+    /// 0.5 s); the names fade in on the way. `commit` runs at the end, or
+    /// with `early` right away: a bubble that shows settings (Advanced mode)
+    /// must show the new ones while it slides, not jump to them at the end,
+    /// and its list fades in sooner.
     func slideOut(_ row: String, after delay: Double = 0, autoFinish: Bool = true,
-                  commit: (() -> Void)? = nil) {
+                  early: Bool = false, commit: (() -> Void)? = nil) {
         tuck(row)
+        if early { commit?() }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.001) {
             self.animate(.spring(response: 0.45, dampingFraction: 0.82)) { _ = self.out.insert(row) }
-            self.animate(.easeOut(duration: 0.18).delay(0.27)) { _ = self.named.insert(row) }
+            self.animate(.easeOut(duration: early ? 0.2 : 0.18).delay(early ? 0.1 : 0.27)) { _ = self.named.insert(row) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.55) {
-            commit?()
+            if !early { commit?() }
             if autoFinish { self.finish(row) }
         }
     }
@@ -90,8 +94,9 @@ final class GlassMenuState: ObservableObject {
 
     // A row's key is its rawValue.
     func tuck(_ row: MoveRow) { tuck(row.rawValue) }
-    func slideOut(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true, commit: (() -> Void)? = nil) {
-        slideOut(row.rawValue, after: delay, autoFinish: autoFinish, commit: commit)
+    func slideOut(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true, early: Bool = false,
+                  commit: (() -> Void)? = nil) {
+        slideOut(row.rawValue, after: delay, autoFinish: autoFinish, early: early, commit: commit)
     }
     func slideIn(_ row: MoveRow, after delay: Double = 0, autoFinish: Bool = true, commit: (() -> Void)? = nil) {
         slideIn(row.rawValue, after: delay, autoFinish: autoFinish, commit: commit)
@@ -495,7 +500,8 @@ struct GlassMenuView: View {
             keys.forEach { state.tuck($0) }
             withAnimation(.easeInOut(duration: 0.25)) { store.settings.enabled = true }
             for (i, key) in keys.enumerated() {
-                state.slideOut(key, after: Double(i) * stagger)
+                // Gesture lists (Advanced mode) fade in sooner, like a single row.
+                state.slideOut(key, after: Double(i) * stagger, early: state.advanced)
             }
         }
     }
@@ -524,7 +530,7 @@ struct GlassMenuView: View {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { store.applyCombo(combo) }
             goingOff.forEach { state.finish($0) }
             for (i, row) in comingOn.enumerated() {
-                state.slideOut(row, after: Double(i) * 0.04)
+                state.slideOut(row, after: Double(i) * 0.04, early: state.advanced)
             }
         }
         Log.breadcrumb("Glass menu: loaded a ready combo")
@@ -720,7 +726,7 @@ private struct GlassComboRow: View {
     private func switchOn() {
         guard store.settings.enabled else { store.setComboRow(row, on: true); return }
         guard !state.animating.contains(row.rawValue) else { return }
-        state.slideOut(row) { store.setComboRow(row, on: true) }
+        state.slideOut(row, early: settings) { store.setComboRow(row, on: true) }
     }
 
     private func switchOff() {
@@ -884,7 +890,7 @@ private struct GlassGroupRow: View {
     private func switchOn() {
         guard store.settings.enabled else { store.setGroup(group, on: true); return }
         guard !state.animating.contains(key) else { return }
-        state.slideOut(key) { store.setGroup(group, on: true) }
+        state.slideOut(key, early: true) { store.setGroup(group, on: true) }
     }
 
     private func switchOff() {
