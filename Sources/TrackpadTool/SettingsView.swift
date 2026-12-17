@@ -121,23 +121,19 @@ struct SettingsView: View {
         return p
     }
 
+    private var mainPanes: [Pane] {
+        // Combo files stay listed while a file being opened shows there.
+        Pane.allCases.filter { (!$0.isAdvanced || (!store.settings.advancedMode && $0 == .profiles && nav.pane == .profiles)) && listed($0) }
+    }
+
+    private var advancedPanes: [Pane] {
+        Pane.allCases.filter { $0.isAdvanced && listed($0) }
+    }
+
     var body: some View {
         NavigationSplitView {
-            List(selection: $nav.pane) {
-                Section {
-                    // Combo files stay listed while a file being opened shows there.
-                    ForEach(Pane.allCases.filter { (!$0.isAdvanced || (!store.settings.advancedMode && $0 == .profiles && nav.pane == .profiles)) && listed($0) }) { p in
-                        Label(p.title, systemImage: p.symbol).tag(p)
-                    }
-                }
-                if store.settings.advancedMode {
-                    Section("Advanced") {
-                        ForEach(Pane.allCases.filter { $0.isAdvanced && listed($0) }) { p in
-                            Label(p.title, systemImage: p.symbol).tag(p)
-                        }
-                    }
-                }
-            }
+            GlassSidebar(nav: nav, main: mainPanes, advanced: store.settings.advancedMode ? advancedPanes : [],
+                         selected: shownPane)
             .navigationSplitViewColumnWidth(190)
         } detail: {
             switch shownPane {
@@ -154,6 +150,68 @@ struct SettingsView: View {
             // Leaving Advanced mode: don't stay on a page the sidebar no longer lists.
             if !advanced, let p = nav.pane, p.isAdvanced, p != .profiles { nav.pane = .combos }
         }
+    }
+}
+
+/// The sidebar: the page you're on sits in a Liquid Glass bubble that
+/// glides to the page you click (a plain highlight before macOS 26).
+private struct GlassSidebar: View {
+    @ObservedObject var nav: NavigationModel
+    let main: [Pane]
+    let advanced: [Pane]
+    let selected: Pane
+    @Namespace private var bubble
+
+    var body: some View {
+        ScrollView {
+            GlassGroup(spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(main) { item($0) }
+                    if !advanced.isEmpty {
+                        Text("Advanced")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 12)
+                            .padding(.top, 14)
+                            .padding(.bottom, 2)
+                        ForEach(advanced) { item($0) }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private func item(_ p: Pane) -> some View {
+        let on = p == selected
+        return Button {
+            guard nav.pane != p else { return }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { nav.pane = p }
+        } label: {
+            Label {
+                Text(p.title).font(.system(size: 13, weight: on ? .semibold : .regular))
+            } icon: {
+                Image(systemName: p.symbol)
+                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                    .frame(width: 20)
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if on {
+                    Capsule()
+                        .fill(Color.clear)
+                        .glassSurface(.regular, tint: Color.accentColor.opacity(0.12), interactive: true, in: Capsule())
+                        .glassMorph("sidebar.bubble", in: bubble)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }
 
