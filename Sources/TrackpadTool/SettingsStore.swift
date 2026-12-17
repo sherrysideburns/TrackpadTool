@@ -105,6 +105,18 @@ final class SettingsStore: ObservableObject {
         allConfigs(for: gesture).contains { $0.kind != .macDefault }
     }
 
+    /// A gesture group with its own switch (TipTap, edge swipes, force
+    /// press): on means TrackpadTool handles it, off leaves it to macOS.
+    func groupIsOn(_ group: GestureGroup) -> Bool {
+        group.module.map(isOn) ?? true
+    }
+
+    func setGroup(_ group: GestureGroup, on: Bool) {
+        guard let m = group.module else { return }
+        setModule(m, on: on)
+        Log.breadcrumb("Group: \(group.title) \(on ? "on" : "off")")
+    }
+
     /// Whether a gesture group is shown: its module is on and, outside
     /// Advanced mode, it isn't an advanced group nobody uses.
     func showsGroup(_ group: GestureGroup) -> Bool {

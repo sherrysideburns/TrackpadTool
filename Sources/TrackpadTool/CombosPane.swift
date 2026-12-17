@@ -29,7 +29,8 @@ struct CombosPane: View {
     private var extraGroups: [GestureGroup] {
         let inRows = Set(MoveRow.allCases.flatMap(\.gestures))
         return GestureGroup.allCases.filter { group in
-            store.showsGroup(group) && group.gestures.contains { !inRows.contains($0) }
+            // Shown when off too: their picture is the switch to turn them back on.
+            group.gestures.contains { !inRows.contains($0) }
         }
     }
 
@@ -42,12 +43,24 @@ struct CombosPane: View {
             VStack(spacing: 0) {
                 ForEach(groups) { group in
                     let list = group.gestures.filter { !inRows.contains($0) }
+                    let on = store.groupIsOn(group)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(group.title).font(.system(size: 13, weight: .semibold))
+                        HStack {
+                            Text(group.title).font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(on ? Color.primary : Color.secondary)
+                            Spacer()
+                            if !on {
+                                Text("Off · left to macOS").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         HStack(alignment: .top, spacing: 16) {
-                            GroupPicture(gesture: list.first ?? group.gestures[0])
+                            GroupSwitch(gesture: list.first ?? group.gestures[0], title: group.title, on: on) {
+                                store.setGroup(group, on: $0)
+                            }
                             GestureList(gestures: list, app: app)
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .opacity(on ? 1 : 0.45)
+                                .disabled(!on)
                         }
                     }
                     .padding(.vertical, 12)
@@ -304,22 +317,46 @@ private struct RowSwitch: View {
     }
 }
 
-/// The picture of a gesture group without a switch (TipTap, edges, force
-/// press), the same size as a row's switch.
-private struct GroupPicture: View {
+/// The switch of a gesture group without tiles (TipTap, edge swipes, force
+/// press): its picture with the green check, like a row's switch.
+private struct GroupSwitch: View {
     let gesture: Gesture
+    let title: String
+    let on: Bool
+    let set: (Bool) -> Void
 
     var body: some View {
-        GestureArt(gesture, muted: true)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(width: 92, height: 66)
-            .opacity(0.7)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.primary.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
-            .accessibilityHidden(true)
+        Button {
+            set(!on)
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                GestureArt(gesture, muted: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(width: 92, height: 66)
+                    .opacity(on ? 1 : 0.4)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(on ? Color.primary.opacity(0.07) : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(on ? Color.green.opacity(0.75) : Color.secondary.opacity(0.4),
+                                      style: StrokeStyle(lineWidth: on ? 1.5 : 1, dash: on ? [] : [4, 3])))
+                ZStack {
+                    Circle().fill(on ? Color.green : Color(nsColor: .windowBackgroundColor))
+                    Circle().strokeBorder(on ? Color.clear : Color.secondary.opacity(0.5), lineWidth: 1)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .opacity(on ? 1 : 0)
+                }
+                .frame(width: 20, height: 20)
+                .offset(x: 6, y: -6)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "On: click to leave these gestures to macOS" : "Off: click to let TrackpadTool handle these gestures")
+        .accessibilityLabel(title)
+        .accessibilityValue(on ? "On" : "Off")
     }
 }
 

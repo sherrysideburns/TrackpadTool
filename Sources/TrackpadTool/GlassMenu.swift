@@ -301,7 +301,7 @@ struct GlassMenuView: View {
                                           settings: true, openSettings: openSettings)
                         }
                         ForEach(extraGroups) { group in
-                            gestureGlass(title: group.title, group.gestures.filter { !inRows.contains($0) })
+                            gestureGlass(group, group.gestures.filter { !inRows.contains($0) })
                         }
                     }
                     .padding(.vertical, 18)
@@ -349,7 +349,7 @@ struct GlassMenuView: View {
     private var extraGroups: [GestureGroup] {
         let covered = inRows
         return GestureGroup.allCases.filter { group in
-            store.showsGroup(group) && group.gestures.contains { !covered.contains($0) }
+            group.gestures.contains { !covered.contains($0) }
         }
     }
 
@@ -359,35 +359,56 @@ struct GlassMenuView: View {
     }
 
     /// A gesture group without tiles (TipTap, edges, force press): its
-    /// picture on glass, and its gestures on a bubble beside it.
-    private func gestureGlass(title: String?, _ gestures: [Gesture]) -> some View {
-        HStack(alignment: .top, spacing: gap) {
-            GestureArt(gestures.first ?? .threeClick, muted: true)
-                .padding(14)
-                .frame(width: 76, height: 76)
-                .opacity(state.contentShown ? 0.6 : 0)
-                .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .glassEntrance(materialize: true)
-            VStack(alignment: .leading, spacing: 0) {
-                if let title = title {
-                    Text(title)
+    /// picture is a switch like a row's button (lit white when on), and when
+    /// on its gestures come out of it on a bubble beside it.
+    private func gestureGlass(_ group: GestureGroup, _ gestures: [Gesture]) -> some View {
+        let on = store.groupIsOn(group) && store.settings.enabled
+        return HStack(alignment: .top, spacing: gap) {
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                    store.setGroup(group, on: !store.groupIsOn(group))
+                }
+            } label: {
+                GestureArt(gestures.first ?? .threeClick, muted: !on)
+                    .padding(14)
+                    .frame(width: 76, height: 76)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white)
+                        .padding(4)
+                        .opacity(on ? 1 : 0))
+                    .opacity(state.contentShown ? (on ? 1 : 0.6) : 0)
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .menuGlass(interactive: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .glassEntrance(materialize: true)
+            .help(on ? "\(group.title): on. Click to leave these gestures to macOS"
+                     : "\(group.title): off. Click to switch on")
+            .accessibilityLabel(group.title)
+            .accessibilityValue(on ? "On" : "Off")
+            if on {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(group.title)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .padding(.leading, 12)
                         .padding(.top, 8)
+                    ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
+                        if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
+                        MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
+                            .padding(.horizontal, 4)
+                    }
                 }
-                ForEach(Array(gestures.enumerated()), id: \.offset) { index, gesture in
-                    if index > 0 { Divider().padding(.leading, 38).opacity(0.5) }
-                    MenuGestureRow(gesture: gesture, scope: nil, openSettings: openSettings)
-                        .padding(.horizontal, 4)
-                }
+                .padding(.vertical, 4)
+                .frame(width: listWidth - 76 - gap, alignment: .leading)
+                .frame(minHeight: 76, alignment: .top)
+                .opacity(state.contentShown ? 1 : 0)
+                .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                // Comes out from under the button, like a row's bubble.
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.2, anchor: .leading).combined(with: .offset(x: -(76 + gap))).combined(with: .opacity),
+                    removal: .scale(scale: 0.2, anchor: .leading).combined(with: .offset(x: -(76 + gap))).combined(with: .opacity)))
             }
-            .padding(.vertical, 4)
-            .frame(width: listWidth - 76 - gap, alignment: .leading)
-            .frame(minHeight: 76, alignment: .top)
-            .opacity(state.contentShown ? 1 : 0)
-            .menuGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .glassEntrance(materialize: true)
         }
         .frame(width: listWidth, alignment: .leading)
     }
