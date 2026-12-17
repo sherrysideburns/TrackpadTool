@@ -434,7 +434,7 @@ struct GlassMenuView: View {
                     Circle().fill(on ? Color.white : Color.primary.opacity(0.12))
                     Image(systemName: "hand.raised.fingers.spread")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(on ? Color.accentColor : Color.white)
                 }
                 .frame(width: 44, height: 44)
             }
@@ -645,7 +645,7 @@ private struct GlassComboRow: View {
             Button {
                 if store.comboRowIsOn(row) { switchOff() } else { switchOn() }
             } label: {
-                GestureArt(row: row, muted: !lit)
+                GestureArt(row: row, muted: !lit).whiteWhenMuted()
                     .padding(20)   // fits inside the lit circle
                     .frame(width: Self.button, height: Self.height)
                     // On: a white circle behind the gesture, like Wi-Fi in
@@ -654,7 +654,7 @@ private struct GlassComboRow: View {
                         .fill(Color.white)
                         .frame(width: 56, height: 56)
                         .opacity(lit ? 1 : 0))
-                    .opacity(contentShown ? (lit ? 1 : 0.6) : 0)
+                    .opacity(contentShown ? 1 : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -864,14 +864,14 @@ private struct GlassGroupRow: View {
             Button {
                 if store.groupIsOn(group) && store.settings.enabled { switchOff() } else { switchOn() }
             } label: {
-                GestureArt(gestures.first ?? .threeClick, muted: !lit)
+                GestureArt(gestures.first ?? .threeClick, muted: !lit).whiteWhenMuted()
                     .padding(20)   // fits inside the lit circle
                     .frame(width: Self.button, height: Self.button)
                     .background(Circle()
                         .fill(Color.white)
                         .frame(width: 56, height: 56)
                         .opacity(lit ? 1 : 0))
-                    .opacity(contentShown ? (lit ? 1 : 0.6) : 0)
+                    .opacity(contentShown ? 1 : 0)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .buttonStyle(.plain)

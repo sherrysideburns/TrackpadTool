@@ -25,6 +25,15 @@ struct GestureArt: View, Equatable {
     /// Grey instead of the accent colour (inside the on/off button).
     var muted = false
     let label: String
+    /// A muted picture in this colour instead of grey (white on glass).
+    var mutedColor: Color?
+
+    /// Pure white when muted: for pictures on glass, where grey is too faint.
+    func whiteWhenMuted() -> GestureArt {
+        var copy = self
+        copy.mutedColor = .white
+        return copy
+    }
 
     init(fingers: Int, mark: Mark, muted: Bool = false, label: String) {
         self.fingers = fingers
@@ -78,7 +87,7 @@ struct GestureArt: View, Equatable {
     }
 
     var body: some View {
-        let accent = muted ? Color.secondary : Color.accentColor
+        let accent = muted ? (mutedColor ?? Color.secondary) : Color.accentColor
         Canvas { ctx, size in
             // Designed on a 200 × 124 grid, scaled to fit.
             let k = min(size.width / 200, size.height / 124)
