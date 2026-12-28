@@ -181,12 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         wasTrusted = trusted
         handle(change)
-        if trusted && !GestureEngine.shared.clickTapFailed {
-            retryTimer?.invalidate()
-            retryTimer = nil
-        } else {
-            startAccessibilityPolling()
-        }
+        // Keep checking for the whole session: macOS can take the permission
+        // away while the app runs, and nothing else tells us.
+        startAccessibilityPolling()
     }
 
     private var permission = PermissionWatch()
@@ -207,9 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         status.refreshNow()
     }
 
-    /// Every 3 s, only while Accessibility isn't allowed (or the watcher failed).
+    /// Every 3 s for as long as the app runs: a cheap AX.isTrusted check, so
+    /// a permission taken away while the app runs shows up straight away.
     private func startAccessibilityPolling() {
-        guard retryTimer == nil, !(AX.isTrusted && !GestureEngine.shared.clickTapFailed) else { return }
+        guard retryTimer == nil else { return }
         retryTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             self?.checkAccessibility()
         }
