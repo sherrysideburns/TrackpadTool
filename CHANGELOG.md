@@ -3,6 +3,10 @@
 All notable changes to TrackpadTool, newest first.
 From 0.1.0, the first public release, versions follow [semantic versioning](https://semver.org): 0.1.1 is a fix, 0.2.0 adds features.
 
+## 0.4.0 — 2026-12-28
+
+- **Says it right away when Accessibility is off:** macOS sometimes takes the Accessibility permission away after an update or a restart, and then gestures do nothing. TrackpadTool now shows it at once: the menu bar icon gets a small warning mark, and a notification says so once (click it to open the right page of System Settings). The menu has an "Open Settings…" button that opens Privacy & Security › Accessibility. Once you allow TrackpadTool again, the icon goes back to normal and gestures work without restarting the app. Right after a start macOS can report the permission as off for a moment; TrackpadTool only warns you when it is still off at the next check, a few seconds later.
+
 ## 0.3.0 — 2026-12-11
 
 - **Glass like Control Center:** the menu bar menu, the volume slider, notifications and the window switcher use Control Center's dark glass in light and dark mode alike, lifted about 15% so it isn't too dark: what's behind it stays in colour, darkened and frosted, with white text and icons; what's around the menu stays sharp. A row or group that's on shows a white circle behind its gesture, like Wi-Fi in Control Center, instead of turning into a white tile; a gesture that's off is drawn in pure white.

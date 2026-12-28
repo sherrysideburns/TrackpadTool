@@ -27,15 +27,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.delegate = self
 
         AppRecency.shared.start()
-        updateStatusIcon()
+        handle(permission.update(trusted: AX.isTrusted))
         GestureEngine.shared.reconfigure()
 
         // Trackpads stop sending touches after sleep.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { _ in
+        ) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 GestureEngine.shared.restartAfterWake()
+                // macOS may have taken Accessibility away meanwhile.
+                self?.checkAccessibility()
             }
         }
 
@@ -169,22 +171,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// needs to be made again after it was taken away and allowed again.
     private func checkAccessibility() {
         let trusted = AX.isTrusted
-        if trusted && (!wasTrusted || GestureEngine.shared.clickTapFailed) {
+        let change = permission.update(trusted: trusted)
+        if change == .cameBack {
+            // Logged once below, in handle(_:).
+            GestureEngine.shared.restartClickWatcher()
+        } else if trusted && (!wasTrusted || GestureEngine.shared.clickTapFailed) {
             Log.info("Accessibility allowed: restarting the click watcher")
             GestureEngine.shared.restartClickWatcher()
         }
         wasTrusted = trusted
-        if trusted && !GestureEngine.shared.clickTapFailed {
-            retryTimer?.invalidate()
-            retryTimer = nil
-        } else {
-            startAccessibilityPolling()
-        }
+        handle(change)
+        // Keep checking for the whole session: macOS can take the permission
+        // away while the app runs, and nothing else tells us.
+        startAccessibilityPolling()
     }
 
-    /// Every 3 s, only while Accessibility isn't allowed (or the watcher failed).
+    private var permission = PermissionWatch()
+
+    /// Says it once when Accessibility goes off (log, icon, notification
+    /// bubble) and once when it comes back.
+    private func handle(_ change: PermissionWatch.Change?) {
+        updateStatusIcon()
+        guard let change = change else { return }
+        if change == .cameBack {
+            Log.info(PermissionWatch.logLine(change))
+            PermissionNotice.shared.remove()
+        } else {
+            Log.warn(PermissionWatch.logLine(change))
+            if permission.shouldNotify() { PermissionNotice.shared.show() }
+        }
+        // Open menus show the notice (or drop it) straight away.
+        status.refreshNow()
+    }
+
+    /// Every 3 s for as long as the app runs: a cheap AX.isTrusted check, so
+    /// a permission taken away while the app runs shows up straight away.
     private func startAccessibilityPolling() {
-        guard retryTimer == nil, !(AX.isTrusted && !GestureEngine.shared.clickTapFailed) else { return }
+        guard retryTimer == nil else { return }
         retryTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             self?.checkAccessibility()
         }
@@ -220,9 +243,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return NSImage(systemSymbolName: "hand.raised", accessibilityDescription: "TrackpadTool")
     }
 
-    /// Dimmed while gestures are paused.
+    /// Dimmed while gestures are paused; a small warning mark while
+    /// Accessibility is off.
     func updateStatusIcon() {
-        statusItem.button?.appearsDisabled = !SettingsStore.shared.settings.enabled
+        guard let button = statusItem?.button else { return }
+        button.appearsDisabled = !SettingsStore.shared.settings.enabled
+        let off = permission.trusted == false
+        guard off != iconShowsWarning else { return }
+        iconShowsWarning = off
+        button.image = off ? Self.menuBarWarningImage() : Self.menuBarImage()
+        button.toolTip = off ? "TrackpadTool needs Accessibility permission" : nil
+    }
+
+    private var iconShowsWarning = false
+
+    /// The menu bar icon with a warning mark in its corner (still a
+    /// template, so it follows the menu bar's light or dark look).
+    static func menuBarWarningImage() -> NSImage? {
+        guard let base = menuBarImage() else { return nil }
+        let badge = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .bold))
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.6)
+            if let badge = badge {
+                let b = badge.size
+                let spot = NSRect(x: rect.maxX - b.width, y: rect.minY, width: b.width, height: b.height)
+                // Clear a ring around the mark so it stands out from the hand.
+                NSGraphicsContext.current?.compositingOperation = .destinationOut
+                NSBezierPath(ovalIn: spot.insetBy(dx: -1.5, dy: -1.5)).fill()
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
+                badge.draw(in: spot, from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "TrackpadTool, Accessibility permission is off"
+        return image
     }
 
     func applyDockPolicy() {

@@ -74,6 +74,9 @@ final class StatusWatcher: ObservableObject {
         }
     }
 
+    /// Check now (Accessibility just changed), not at the next tick.
+    func refreshNow() { refresh() }
+
     /// Only publishes real changes: every publish redraws every open page,
     /// and would close a menu you have open.
     private func refresh() {

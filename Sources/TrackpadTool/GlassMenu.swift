@@ -487,8 +487,9 @@ struct GlassMenuView: View {
             Image(systemName: "lock.trianglebadge.exclamationmark").foregroundStyle(.orange)
             Text("Needs Accessibility permission").font(.system(size: 12, weight: .semibold))
             Spacer(minLength: 0)
-            Button("Fix…") { AX.requestTrust(); ConflictChecker.openAccessibilitySettings() }
+            Button("Open Settings…") { AX.requestTrust(); ConflictChecker.openAccessibilitySettings() }
                 .controlSize(.small)
+                .help("Opens Privacy & Security › Accessibility in System Settings")
         }
         .padding(.horizontal, 16)
         .frame(width: listWidth, height: 44)
