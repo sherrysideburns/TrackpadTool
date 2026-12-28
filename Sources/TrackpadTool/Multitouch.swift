@@ -37,6 +37,7 @@ private enum MTTouchLayout {
 }
 
 private typealias MTDeviceGetFamilyIDFn = @convention(c) (MTDeviceRef?, UnsafeMutablePointer<Int32>?) -> Int32
+private typealias MTDeviceGetDeviceIDFn = @convention(c) (MTDeviceRef?, UnsafeMutablePointer<UInt64>?) -> Int32
 
 private let contactCallback: MTContactCallback = { device, data, count, timestamp, _ in
     var points: [TouchPoint] = []
@@ -61,7 +62,48 @@ private let contactCallback: MTContactCallback = { device, data, count, timestam
 }
 
 final class MultitouchReader {
-    static let shared = MultitouchReader()
+    static let shared = MultitouchReader(pretend: Pretend.fromLaunchArguments)
+
+    /// Finds a function of the framework by name (dlsym, or a test's own).
+    typealias SymbolLookup = (String) -> UnsafeMutableRawPointer?
+
+    /// Without these three, no trackpad can be read.
+    static let neededFunctions = ["MTDeviceCreateList", "MTRegisterContactFrameCallback", "MTDeviceStart"]
+
+    /// The needed functions this macOS doesn't have.
+    static func missingFunctions(_ lookup: SymbolLookup) -> [String] {
+        neededFunctions.filter { lookup($0) == nil }
+    }
+
+    /// Hidden start-up option, for pictures and checking: pretend there's
+    /// no trackpad (--pretend-no-trackpad) or that this macOS lacks a
+    /// needed function (--pretend-unsupported).
+    enum Pretend {
+        case none, noTrackpad, unsupported
+
+        static var fromLaunchArguments: Pretend {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--pretend-unsupported") { return .unsupported }
+            if args.contains("--pretend-no-trackpad") { return .noTrackpad }
+            return .none
+        }
+    }
+
+    /// Posted on the main thread when `trackpadState` changes.
+    static let stateChanged = Notification.Name("TrackpadToolTrackpadStateChanged")
+
+    private let lookupOverride: SymbolLookup?
+    private let pretend: Pretend
+    /// Where log lines go (true = warning); a test catches them here.
+    var log: (_ warn: Bool, _ line: String) -> Void = { warn, line in
+        if warn { Log.warn(line) } else { Log.info(line) }
+    }
+    private var watch = TrackpadWatch()
+    /// Fine, no trackpad, unsupported, or not needed: what the menus show.
+    var trackpadState: TrackpadWatch.State { watch.state }
+    private var frameworkLooked = false
+    /// Needed functions this macOS lacks (empty = all there).
+    private(set) var missing: [String] = []
 
     /// Below this pressure a touch isn't pressing like a click (a click on a
     /// Force Touch trackpad reads about 90–130; a resting finger far less).
@@ -74,11 +116,19 @@ final class MultitouchReader {
     private var startDevice: MTDeviceStartFn?
     private var stopDevice: MTDeviceStopFn?
     private var familyID: MTDeviceGetFamilyIDFn?
+    private var deviceID: MTDeviceGetDeviceIDFn?
+
+    /// Which devices macOS listed: their numbers where macOS offers them,
+    /// otherwise only how many (trackpads and others).
+    private struct ListKey: Equatable {
+        let count: Int
+        let ids: [UInt64]?
+    }
 
     private var deviceList: CFArray?
     private var devices: [MTDeviceRef] = []
-    /// How many devices macOS listed last time (trackpads and others).
-    private var listedCount = 0
+    /// What macOS listed last time.
+    private var listed = ListKey(count: 0, ids: nil)
     private var lastLoggedCount = -1
     private(set) var isRunning = false
     var deviceCount: Int { devices.count }
@@ -136,17 +186,33 @@ final class MultitouchReader {
         return _frameTime
     }
 
-    private init() {}
+    /// `lookup` stands in for the framework in tests; nil = the real one.
+    init(lookup: SymbolLookup? = nil, pretend: Pretend = .none) {
+        lookupOverride = lookup
+        self.pretend = pretend
+    }
 
+    /// Loads the framework once and notes which needed functions are missing.
     private func loadFramework() -> Bool {
-        if handle != nil { return true }
-        let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
-        guard let h = dlopen(path, RTLD_NOW) else {
-            Log.error("Could not load MultitouchSupport")
-            return false
+        if frameworkLooked { return missing.isEmpty }
+        frameworkLooked = true
+        let lookup: SymbolLookup
+        if let override = lookupOverride {
+            lookup = override
+        } else {
+            let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
+            guard let h = dlopen(path, RTLD_NOW) else {
+                missing = Self.neededFunctions
+                return false
+            }
+            handle = h
+            lookup = { dlsym(h, $0) }
         }
+        missing = Self.missingFunctions(lookup)
+        if pretend == .unsupported && missing.isEmpty { missing = ["MTDeviceStart (pretend)"] }
+        guard missing.isEmpty else { return false }
         func sym<T>(_ name: String, _ type: T.Type) -> T? {
-            guard let p = dlsym(h, name) else { return nil }
+            guard let p = lookup(name) else { return nil }
             return unsafeBitCast(p, to: type)
         }
         createList = sym("MTDeviceCreateList", MTDeviceCreateListFn.self)
@@ -155,13 +221,53 @@ final class MultitouchReader {
         startDevice = sym("MTDeviceStart", MTDeviceStartFn.self)
         stopDevice = sym("MTDeviceStop", MTDeviceStopFn.self)
         familyID = sym("MTDeviceGetFamilyID", MTDeviceGetFamilyIDFn.self)
-
-        guard createList != nil, register != nil, startDevice != nil else {
-            Log.error("MultitouchSupport functions missing")
-            return false
-        }
-        handle = h
+        deviceID = sym("MTDeviceGetDeviceID", MTDeviceGetDeviceIDFn.self)
         return true
+    }
+
+    /// The device list, or nil (also while pretending there's no trackpad).
+    private func readList() -> CFArray? {
+        guard pretend != .noTrackpad, let createList = createList else { return nil }
+        return createList()?.takeRetainedValue()
+    }
+
+    /// Which devices a list holds. No list counts as an empty one.
+    private func listKey(_ list: CFArray?) -> ListKey {
+        guard let list = list else { return ListKey(count: 0, ids: deviceID == nil ? nil : []) }
+        let count = CFArrayGetCount(list)
+        guard let deviceID = deviceID else { return ListKey(count: count, ids: nil) }
+        var ids: [UInt64] = []
+        for i in 0..<count {
+            guard let raw = CFArrayGetValueAtIndex(list, i) else { continue }
+            var id: UInt64 = 0
+            // No number for one of them: compare only how many.
+            guard deviceID(UnsafeMutableRawPointer(mutating: raw), &id) == 0 else {
+                return ListKey(count: count, ids: nil)
+            }
+            ids.append(id)
+        }
+        return ListKey(count: count, ids: ids.sorted())
+    }
+
+    /// Feeds a check into the watch: one log line per change, and a
+    /// notice to open menus when what they show changes.
+    @discardableResult
+    private func report(_ reading: TrackpadWatch.Reading?) -> TrackpadWatch.Change? {
+        let before = watch.state
+        var change: TrackpadWatch.Change?
+        if let reading = reading {
+            change = watch.update(reading)
+        } else {
+            watch.notNeeded()
+        }
+        if let change = change {
+            let line = TrackpadWatch.logLine(change, macOS: TrackpadWatch.macOSVersion)
+            if case .found = change { log(false, line) } else { log(true, line) }
+        }
+        if watch.state != before {
+            NotificationCenter.default.post(name: Self.stateChanged, object: self)
+        }
+        return change
     }
 
     /// Magic Mice report touches too; their family ids are 112–127.
@@ -183,16 +289,18 @@ final class MultitouchReader {
         let now = ProcessInfo.processInfo.systemUptime
         if wasWanted && lastStartAttempt > 0 && now - lastStartAttempt < 10 { return false }
         lastStartAttempt = now
-        guard loadFramework(), let createList = createList, let register = register, let startDevice = startDevice else {
+        guard loadFramework(), let register = register, let startDevice = startDevice else {
+            report(.unsupported(missing: missing))
             return false
         }
-        guard let list = createList()?.takeRetainedValue() else { return false }
+        // No list or an unreadable one: no trackpad.
+        let list = readList()
         deviceList = list
         devices = []
-        listedCount = CFArrayGetCount(list)
+        listed = listKey(list)
         var skipped: [Int32] = []
-        for i in 0..<listedCount {
-            guard let raw = CFArrayGetValueAtIndex(list, i) else { continue }
+        for i in 0..<(list.map(CFArrayGetCount) ?? 0) {
+            guard let list = list, let raw = CFArrayGetValueAtIndex(list, i) else { continue }
             let device = UnsafeMutableRawPointer(mutating: raw)
             let kind = isMouse(device)
             if kind.mouse { skipped.append(kind.family); continue }
@@ -203,16 +311,23 @@ final class MultitouchReader {
             devices.append(device)
         }
         isRunning = !devices.isEmpty
-        if devices.count != lastLoggedCount {
-            lastLoggedCount = devices.count
-            Log.info("Listening to \(devices.count) trackpad(s)" + (skipped.isEmpty ? "" : "; skipped \(skipped.count) mouse device(s) (family \(skipped.map(String.init).joined(separator: ", ")))"))
+        // A loss or return is one line from the watch; otherwise the usual
+        // line at launch, or when a second trackpad comes or goes.
+        let change = report(.trackpads(devices.count))
+        if change == nil && !devices.isEmpty && devices.count != lastLoggedCount {
+            log(false, "Listening to \(devices.count) trackpad(s)" + (skipped.isEmpty ? "" : "; skipped \(skipped.count) mouse device(s) (family \(skipped.map(String.init).joined(separator: ", ")))"))
         }
+        lastLoggedCount = devices.count
         return isRunning
     }
 
     func stop() {
         wanted = false
-        guard isRunning else { return }
+        stopDevices()
+        report(nil)
+    }
+
+    private func stopDevices() {
         for device in devices {
             unregister?(device, contactCallback)
             stopDevice?(device)
@@ -228,20 +343,22 @@ final class MultitouchReader {
     func restart() {
         guard wanted else { return }
         lastStartAttempt = 0
-        stop()
+        // Not through stop(): the trackpad is still needed, so the menus
+        // don't flicker and nothing is logged unless something changed.
+        stopDevices()
         start()
     }
 
-    /// A trackpad connected or removed since we started: start over with
-    /// the new list. Checked every 10 s, only while gestures need the trackpad.
-    func refreshDevicesIfNeeded() {
-        guard wanted, let createList = createList else { return }
+    /// A trackpad connected, removed, or removed and back since the last
+    /// look: start over with the new list. Checked by a 10 s timer and when
+    /// a menu opens (`now`), only while gestures need the trackpad.
+    func refreshDevicesIfNeeded(now force: Bool = false) {
+        guard wanted, createList != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if now - lastDeviceCheck < 10 { return }
+        // A little under 10 s, so a timer firing a bit early doesn't skip a turn.
+        if !force && now - lastDeviceCheck < 8 { return }
         lastDeviceCheck = now
-        guard let list = createList()?.takeRetainedValue() else { return }
-        if CFArrayGetCount(list) != listedCount {
-            lastStartAttempt = 0
+        if listKey(readList()) != listed {
             restart()
         }
     }

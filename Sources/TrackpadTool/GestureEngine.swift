@@ -20,6 +20,7 @@ final class GestureEngine {
     private let tapState = TapSnapshot()
     private var frontObserver: NSObjectProtocol?
     private var pollTimer: Timer?
+    private var trackpadObserver: NSObjectProtocol?
 
     private init() {
         let slides = slideDeltas
@@ -77,6 +78,14 @@ final class GestureEngine {
         timer.tolerance = 2
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+        // The last trackpad went away mid-swipe: don't leave the window
+        // switcher or the volume slider open.
+        trackpadObserver = NotificationCenter.default.addObserver(
+            forName: MultitouchReader.stateChanged, object: MultitouchReader.shared, queue: .main
+        ) { [weak self] _ in
+            let state = MultitouchReader.shared.trackpadState
+            if state == .noTrackpad || state == .unsupported { self?.endSwitcherSession() }
+        }
         clickTap.run = { action in
             GestureEngine.shared.perform(action)
         }

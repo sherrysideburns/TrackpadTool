@@ -56,12 +56,20 @@ final class StatusWatcher: ObservableObject {
 
     @Published var accessibilityTrusted = AX.isTrusted
     @Published var listening = GestureEngine.shared.isListening
+    /// No trackpad, or this macOS can't read one (shown in the menus).
+    @Published var trackpad = MultitouchReader.shared.trackpadState
     private var timer: Timer?
     /// Windows that show this status right now; the check only runs while
     /// one is open, so TrackpadTool doesn't wake the Mac for nothing.
     private var viewers = Set<String>()
+    private var trackpadObserver: NSObjectProtocol?
 
-    private init() {}
+    private init() {
+        // Open menus show a lost or returned trackpad straight away.
+        trackpadObserver = NotificationCenter.default.addObserver(
+            forName: MultitouchReader.stateChanged, object: MultitouchReader.shared, queue: .main
+        ) { [weak self] _ in self?.refresh() }
+    }
 
     func watch(_ viewer: String, _ on: Bool) {
         if on { viewers.insert(viewer) } else { viewers.remove(viewer) }
@@ -83,9 +91,14 @@ final class StatusWatcher: ObservableObject {
         let trusted = AX.isTrusted, listening = GestureEngine.shared.isListening
         if accessibilityTrusted != trusted { accessibilityTrusted = trusted }
         if self.listening != listening { self.listening = listening }
+        let trackpad = MultitouchReader.shared.trackpadState
+        if self.trackpad != trackpad { self.trackpad = trackpad }
     }
 
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        if let o = trackpadObserver { NotificationCenter.default.removeObserver(o) }
+    }
 }
 
 /// Which settings page is showing, and which app the Gestures page edits.

@@ -6,6 +6,7 @@ From 0.1.0, the first public release, versions follow [semantic versioning](http
 ## 0.4.0 — 2026-12-28
 
 - **Says it right away when Accessibility is off:** macOS sometimes takes the Accessibility permission away after an update or a restart, and then gestures do nothing. TrackpadTool now shows it at once: the menu bar icon gets a small warning mark, and a notification says so once (click it to open the right page of System Settings). The menu has an "Open Settings…" button that opens Privacy & Security › Accessibility. Once you allow TrackpadTool again, the icon goes back to normal and gestures work without restarting the app. Right after a start macOS can report the permission as off for a moment; TrackpadTool only warns you when it is still off at the next check, a few seconds later.
+- **Says when there's no trackpad to read:** when a Magic Trackpad drops out (Bluetooth, sleep) and no other trackpad is there, the menu shows "No trackpad found". Once it's back, gestures work again by themselves within about 10 seconds, or as soon as you open the menu, without restarting the app; a trackpad that drops out and comes back between two checks is noticed too. If a macOS update removes something TrackpadTool needs to read the trackpad, the menu says "This macOS version isn't supported yet" instead. While gestures are paused nothing is shown. The log gets one line when the trackpad goes and one when it's back, not one every 10 seconds. A window switcher or volume slider left open when the trackpad goes away is closed.
 
 ## 0.3.0 — 2026-12-11
 
