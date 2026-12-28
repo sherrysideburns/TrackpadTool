@@ -4,11 +4,35 @@ import Testing
 @Suite struct PermissionWatchTests {
     @Test func offAtLaunchIsReportedOnce() {
         var watch = PermissionWatch()
+        // One brief off check at launch is not reported yet.
+        #expect(watch.update(trusted: false) == nil)
+        #expect(watch.trusted == nil)
+        // Still off at the next check: now it counts.
         #expect(watch.update(trusted: false) == .wentOff(atLaunch: true))
         // Every later check while it stays off says nothing.
         #expect(watch.update(trusted: false) == nil)
         #expect(watch.update(trusted: false) == nil)
         #expect(watch.trusted == false)
+    }
+
+    @Test func briefOffAtLaunchIsIgnored() {
+        var watch = PermissionWatch()
+        // Off for one check, on at the next: no bubble, no log lines.
+        #expect(watch.update(trusted: false) == nil)
+        #expect(watch.shouldNotify() == false)
+        #expect(watch.update(trusted: true) == nil)
+        #expect(watch.shouldNotify() == false)
+        #expect(watch.trusted == true)
+        // Taken away later is still reported, as "turned off".
+        #expect(watch.update(trusted: false) == .wentOff(atLaunch: false))
+    }
+
+    @Test func offAfterRunningIsReportedAtOnce() {
+        var watch = PermissionWatch()
+        _ = watch.update(trusted: true)
+        // Only the launch check waits; while running, one check is enough.
+        #expect(watch.update(trusted: false) == .wentOff(atLaunch: false))
+        #expect(watch.shouldNotify() == true)
     }
 
     @Test func allowedAtLaunchSaysNothing() {
@@ -30,6 +54,7 @@ import Testing
 
     @Test func notificationOnlyOncePerOffPeriod() {
         var watch = PermissionWatch()
+        _ = watch.update(trusted: false)
         _ = watch.update(trusted: false)
         #expect(watch.shouldNotify() == true)
         // Polling every few seconds must not show it again.

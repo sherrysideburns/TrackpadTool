@@ -10,13 +10,22 @@ struct PermissionWatch {
         case cameBack
     }
 
-    /// nil until the first check (at launch).
+    /// nil until the state at launch is known.
     private(set) var trusted: Bool?
     /// The notification bubble was shown for the current off period.
     private(set) var notified = false
+    /// The first check at launch read off. Right after a start macOS can
+    /// read off for one brief check, so that alone is not reported: only a
+    /// second check that still reads off counts as "off at launch".
+    private var offOnceAtLaunch = false
 
     /// Feed in the current permission; returns what changed, if anything.
     mutating func update(trusted now: Bool) -> Change? {
+        if trusted == nil && !now && !offOnceAtLaunch {
+            offOnceAtLaunch = true
+            return nil
+        }
+        offOnceAtLaunch = false
         let before = trusted
         trusted = now
         switch (before, now) {
