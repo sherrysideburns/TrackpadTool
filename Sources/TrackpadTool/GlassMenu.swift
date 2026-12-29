@@ -337,9 +337,11 @@ struct GlassMenuView: View {
             glassLayer(state.advanced) {
                 HStack(spacing: gap) {
                     roundButton("Settings", symbol: "gearshape", id: "settings") { openSettings() }
-                    roundButton("Calibrate force press", symbol: "hand.point.up.braille", id: "calibrate") {
-                        GlassMenuController.shared.close()
-                        (NSApp.delegate as? AppDelegate)?.showCalibration()
+                    if store.settings.showCalibrateInMenu {
+                        roundButton("Calibrate force press", symbol: "hand.point.up.braille", id: "calibrate") {
+                            GlassMenuController.shared.close()
+                            (NSApp.delegate as? AppDelegate)?.showCalibration()
+                        }
                     }
                     roundButton("Quit TrackpadTool", symbol: "power", id: "quit") { NSApp.terminate(nil) }
                 }

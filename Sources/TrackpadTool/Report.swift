@@ -31,6 +31,7 @@ enum ProblemReport {
         lines.append("Gestures: \(s.enabled ? "on" : "paused") · Advanced mode: \(s.advancedMode ? "on" : "off")")
         lines.append("Modules on: \(modulesOn.joined(separator: ", "))")
         lines.append("Gestures with an action: \(usedGestures) · per-app setups: \(s.apps.count) · keyboard shortcuts: \(s.keyShortcuts.count)")
+        lines.append(TapPauseCounter.reportLine(count: GestureEngine.shared.clickTapPauseCount))
         lines.append("Stopped unexpectedly last time: \(Log.previousSessionEndedUnexpectedly ? "yes" : "no")")
         if includeSettings, let data = try? encoder.encode(s), let json = String(data: data, encoding: .utf8) {
             lines.append("")

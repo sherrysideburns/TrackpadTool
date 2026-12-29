@@ -105,7 +105,7 @@ struct MenuBarPanel: View {
                     Label("Settings…", systemImage: "gearshape")
                 }
                 Spacer()
-                if store.isOn(.forcePress) && store.showsGroup(.forcePress) {
+                if store.settings.showCalibrateInMenu && store.isOn(.forcePress) && store.showsGroup(.forcePress) {
                     Button {
                         (NSApp.delegate as? AppDelegate)?.showCalibration()
                     } label: {

@@ -171,6 +171,8 @@ final class GestureEngine {
 
     var isListening: Bool { MultitouchReader.shared.isRunning }
     var clickTapFailed: Bool { clickTap.failed }
+    /// How often macOS paused the click watcher this session.
+    var clickTapPauseCount: Int { clickTap.pauseCount }
 
     // MARK: Running actions
 
@@ -329,6 +331,12 @@ final class ClickTap {
     private var dropMomentumUntil: CFAbsoluteTime = 0
     private var forceFired = false
     private(set) var failed = false
+    /// How often macOS paused this watcher since launch.
+    private var tapPauses = TapPauseCounter()
+    var pauseCount: Int {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return tapPauses.count
+    }
 
     /// The press being held back, and the action it would run on release.
     private var heldDown: CGEvent?
@@ -598,13 +606,14 @@ final class ClickTap {
             // macOS paused the watcher. Its mouse-up went straight to the app,
             // so a press we were holding back is dropped (re-sending it now
             // would leave the button stuck down).
-            if heldDown != nil {
+            let dropped = heldDown != nil
+            if dropped {
                 heldDown = nil
                 heldAction = nil
-                Log.warn("Click watcher was paused by macOS; a held click was dropped")
             }
             forceFired = false
             if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+            if let line = tapPauses.record(droppedHeldClick: dropped) { Log.warn(line) }
             return pass
         }
 
