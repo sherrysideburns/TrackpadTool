@@ -29,9 +29,9 @@ TrackpadTool needs macOS 13 Ventura or newer and a trackpad.
 
 ## Privacy
 
-TrackpadTool goes online for one thing: once a day it asks GitHub for the newest version of TrackpadTool. Nothing about you or your Mac is added to that request (no cookies, no identifier; only the app's name). GitHub does see your internet address, as with any visit to a website. To switch it off, go to **Settings › General** and turn off **Check for a new version once a day**; TrackpadTool then only asks when you click **Check now**. Downloading is up to you, in your browser.
+TrackpadTool works entirely on your Mac and sends nothing anywhere. It reads finger positions on the trackpad, not what you type or what's on screen. Its error log (`~/Library/Logs/TrackpadTool`) only records errors, crashes and freezes, and stays on your Mac unless you share it. **Report a problem…** (Settings › General) shows you the whole report before you send it yourself, by email or as a GitHub issue; your name, your Mac's name and your home folder are taken out.
 
-Everything else happens on your Mac. TrackpadTool reads finger positions on the trackpad, not what you type or what's on screen. Its error log (`~/Library/Logs/TrackpadTool`) only records errors, crashes and freezes, and stays on your Mac unless you share it. **Report a problem…** (Settings › General) shows you the whole report before you send it yourself, by email or as a GitHub issue; your name, your Mac's name and your home folder are taken out.
+There is one exception: once a day TrackpadTool asks GitHub for the newest version of TrackpadTool. Nothing about you or your Mac is added to that request (no cookies, no identifier; only the app's name). GitHub does see your internet address, as with any visit to a website. To switch it off, go to **Settings › General** and turn off **Check for a new version once a day**; TrackpadTool then only asks when you click **Check now**. Downloading is up to you, in your browser.
 
 ## Build it yourself
 

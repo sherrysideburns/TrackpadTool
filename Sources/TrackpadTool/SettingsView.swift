@@ -551,9 +551,9 @@ struct GeneralPane: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject var status: StatusWatcher
     @ObservedObject var nav: NavigationModel
+    @ObservedObject private var updates = UpdateChecker.shared
     @StateObject private var login = LoginItemModel()
     @StateObject private var conflicts = ConflictChecker()
-    @ObservedObject private var updates = UpdateChecker.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -620,8 +620,8 @@ struct GeneralPane: View {
                 }
                 Section {
                     LabeledContent("Version", value: AppInfo.version)
-                    UpdateRows(updates: updates)
                     LabeledContent("Developer", value: "SherrySideBurns")
+                    UpdateRows(updates: updates)
                     LabeledContent("Source code and updates") {
                         Link("GitHub", destination: AppInfo.website)
                     }
