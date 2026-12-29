@@ -3,10 +3,6 @@
 All notable changes to TrackpadTool, newest first.
 From 0.1.0, the first public release, versions follow [semantic versioning](https://semver.org): 0.1.1 is a fix, 0.2.0 adds features.
 
-## Unreleased
-
-- **Hidden tab test:** hold Option and click the menu bar icon to see which windows and tabs of Chrome and Safari TrackpadTool can read, and how long it takes. It is a test for a possible window picker; the names are shown on screen only and forgotten when the window closes.
-
 ## 0.4.0 — 2026-12-28
 
 - **Says it right away when Accessibility is off:** macOS sometimes takes the Accessibility permission away after an update or a restart, and then gestures do nothing. TrackpadTool now shows it at once: the menu bar icon gets a small warning mark, and a notification says so once (click it to open the right page of System Settings). The menu has an "Open Settings…" button that opens Privacy & Security › Accessibility. Once you allow TrackpadTool again, the icon goes back to normal and gestures work without restarting the app. Right after a start macOS can report the permission as off for a moment; TrackpadTool only warns you when it is still off at the next check, a few seconds later.

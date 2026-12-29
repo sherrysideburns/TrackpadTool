@@ -5,10 +5,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
-    private var reportWindow: NSWindow?
-    private var calibrationWindow: NSWindow?
     private var tabTestWindow: NSWindow?
     private var tabTestModel: TabTestModel?
+    private var reportWindow: NSWindow?
+    private var calibrationWindow: NSWindow?
     private var retryTimer: Timer?
     private let popover = NSPopover()
     private let status = StatusWatcher.shared
@@ -408,18 +408,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 releaseSettingsLater()
             }
             if window === welcomeWindow { status.watch("welcome", false) }
+            if window === calibrationWindow {
+                calibrationWindow = nil
+                // Force presses work again, whether or not the view noticed it closed.
+                ForceCalibration.isActive = false
+                DispatchQueue.main.async { GestureEngine.shared.reconfigure() }
+            }
             if window === tabTestWindow {
                 // The names are forgotten with the window.
                 tabTestModel?.close()
                 tabTestModel = nil
                 window.contentViewController = nil
                 tabTestWindow = nil
-            }
-            if window === calibrationWindow {
-                calibrationWindow = nil
-                // Force presses work again, whether or not the view noticed it closed.
-                ForceCalibration.isActive = false
-                DispatchQueue.main.async { GestureEngine.shared.reconfigure() }
             }
         }
         DispatchQueue.main.async { self.applyDockPolicy() }
