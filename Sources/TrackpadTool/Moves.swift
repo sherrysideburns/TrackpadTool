@@ -317,18 +317,78 @@ enum MoveCatalog {
     }()
 }
 
+// MARK: - Combos in a set of settings (pure: no saved file involved)
+
+extension Settings {
+    /// What a new user starts with: every gesture left to macOS, plus the
+    /// rows of the chosen combo (nil = none).
+    static func starting(with combo: ReadyCombo?) -> Settings {
+        var s = Settings.empty
+        // There are no Modules switches, so every action stays available.
+        // TipTap, edge swipes and force press have switches of their own on
+        // the Combos page: those start off. Marked as done, so the next
+        // start doesn't switch them on again.
+        for m in ModuleID.allCases { s.modules[m.rawValue] = true }
+        for row in MoveRow.extras { s.modules[row.module.rawValue] = false }
+        s.allModulesSwitchedOn = true
+        if let combo = combo { SettingsStore.put(combo, into: &s, find: MoveCatalog.move) }
+        return s
+    }
+
+    /// The settings to start with when none could be loaded. Without a
+    /// settings file this is a new install; a file that can't be read keeps
+    /// giving the Windows-style setup.
+    static func whenNothingLoaded(fileExists: Bool) -> Settings {
+        fileExists ? .windowsStyle : .starting(with: nil)
+    }
+
+    func comboRowIsOn(_ row: MoveRow) -> Bool {
+        isOn(row.module) && hasBindings(row)
+    }
+
+    func hasBindings(_ row: MoveRow) -> Bool {
+        row.gestures.contains { (bindings[$0.key]?.kind ?? .macDefault) != .macDefault }
+    }
+
+    /// Whether this setup is that combo (see `SettingsStore.comboMatches`).
+    func matches(_ combo: ReadyCombo, find: (String) -> Move?) -> Bool {
+        for row in MoveRow.main {
+            if let id = combo.moves[row] {
+                guard comboRowIsOn(row), let move = find(id), matches(move) else { return false }
+            } else if comboRowIsOn(row) {
+                return false
+            }
+        }
+        for row in MoveRow.extras {
+            if let id = combo.moves[row] {
+                guard let move = find(id), matches(move) else { return false }
+            }
+        }
+        return true
+    }
+
+    /// Whether every gesture of the tile's row does what the tile does.
+    func matches(_ move: Move) -> Bool {
+        move.row.gestures.allSatisfy { g in
+            let c = bindings[g.key] ?? .macDefault
+            let m = move.config(for: g)
+            return c.kind == m.kind && c.shortcut == m.shortcut && c.appPath == m.appPath && c.appID == m.appID
+        }
+    }
+}
+
 // MARK: - Reading and writing combos
 
 extension SettingsStore {
     /// A row is on when TrackpadTool handles any of its gestures.
     func comboRowIsOn(_ row: MoveRow) -> Bool {
-        isOn(row.module) && hasBindings(row)
+        settings.comboRowIsOn(row)
     }
 
     /// The row has actions set in the normal setup (whether or not its
     /// module is on).
     private func hasBindings(_ row: MoveRow) -> Bool {
-        row.gestures.contains { (settings.bindings[$0.key]?.kind ?? .macDefault) != .macDefault }
+        settings.hasBindings(row)
     }
 
     /// A note when these gestures do something else in some apps, so "off"
@@ -367,27 +427,11 @@ extension SettingsStore {
     /// can hold the same actions as a built-in one), and its other rows of
     /// the Combos page are off.
     func comboMatches(_ combo: ReadyCombo) -> Bool {
-        for row in MoveRow.main {
-            if let id = combo.moves[row] {
-                guard comboRowIsOn(row), let move = findMove(id), matches(move) else { return false }
-            } else if comboRowIsOn(row) {
-                return false
-            }
-        }
-        for row in MoveRow.extras {
-            if let id = combo.moves[row] {
-                guard let move = findMove(id), matches(move) else { return false }
-            }
-        }
-        return true
+        settings.matches(combo, find: findMove)
     }
 
     private func matches(_ move: Move) -> Bool {
-        move.row.gestures.allSatisfy { g in
-            let c = settings.bindings[g.key] ?? .macDefault
-            let m = move.config(for: g)
-            return c.kind == m.kind && c.shortcut == m.shortcut && c.appPath == m.appPath && c.appID == m.appID
-        }
+        settings.matches(move)
     }
 
     /// Puts a tile on its row (and switches the row on).
@@ -431,18 +475,7 @@ extension SettingsStore {
     /// Replaces every row with a ready-made combo.
     func applyCombo(_ combo: ReadyCombo) {
         var s = settings
-        for row in MoveRow.main {
-            if let id = combo.moves[row], let move = findMove(id) {
-                Self.write(move, into: &s)
-            } else {
-                for g in row.gestures { s.bindings[g.key] = nil }
-            }
-            s.comboCustom[row.rawValue] = nil
-        }
-        // TipTap, edge swipes and force press: only when the combo has them.
-        for row in MoveRow.extras {
-            if let id = combo.moves[row], let move = findMove(id) { Self.write(move, into: &s) }
-        }
+        Self.put(combo, into: &s, find: findMove)
         settings = s
         if let id = combo.keySet, let set = findShortcutSet(id) { applyShortcutSet(set) }
         Log.breadcrumb("Combo loaded: \(combo.name)")
@@ -453,6 +486,23 @@ extension SettingsStore {
     var customComboRows: [MoveRow] {
         MoveRow.main.filter { row in
             hasBindings(row) && !allTiles(for: row).contains { matches($0) }
+        }
+    }
+
+    /// A combo's rows written into `s`; rows of the Combos page it doesn't
+    /// have are left to macOS. Touches no saved file.
+    static func put(_ combo: ReadyCombo, into s: inout Settings, find: (String) -> Move?) {
+        for row in MoveRow.main {
+            if let id = combo.moves[row], let move = find(id) {
+                write(move, into: &s)
+            } else {
+                for g in row.gestures { s.bindings[g.key] = nil }
+            }
+            s.comboCustom[row.rawValue] = nil
+        }
+        // TipTap, edge swipes and force press: only when the combo has them.
+        for row in MoveRow.extras {
+            if let id = combo.moves[row], let move = find(id) { write(move, into: &s) }
         }
     }
 

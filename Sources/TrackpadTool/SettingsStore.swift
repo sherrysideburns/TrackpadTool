@@ -60,7 +60,7 @@ final class SettingsStore: ObservableObject {
             isFirstLaunch = false
             if upgraded { save() }
         } else {
-            settings = .windowsStyle
+            settings = .whenNothingLoaded(fileExists: FileManager.default.fileExists(atPath: fileURL.path))
             isFirstLaunch = data == nil
             save()
         }
