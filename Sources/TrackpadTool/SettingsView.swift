@@ -562,6 +562,13 @@ struct GeneralPane: View {
                     if let error = login.error {
                         Text(error).font(.caption).foregroundStyle(.red)
                     }
+                    Toggle(isOn: $store.settings.showCalibrateInMenu) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Show calibrate button in menu")
+                            Text("The force press calibration button in the menu under the menu bar icon.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 GestureSettingsSections(nav: nav, conflicts: conflicts)
                 PermissionsSections(status: status)

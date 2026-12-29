@@ -855,6 +855,8 @@ struct Settings: Codable, Equatable {
     var oldComboFilesMoved = false
     /// The Modules switches are gone: every module was switched on once.
     var allModulesSwitchedOn = false
+    /// The "Calibrate force press" button shows in the menu under the menu bar icon.
+    var showCalibrateInMenu: Bool = true
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -937,6 +939,7 @@ struct Settings: Codable, Equatable {
         hiddenTiles = (try? c.decodeIfPresent([String].self, forKey: .hiddenTiles)) ?? []
         oldComboFilesMoved = (try? c.decodeIfPresent(Bool.self, forKey: .oldComboFilesMoved)) ?? false
         allModulesSwitchedOn = (try? c.decodeIfPresent(Bool.self, forKey: .allModulesSwitchedOn)) ?? false
+        showCalibrateInMenu = (try? c.decodeIfPresent(Bool.self, forKey: .showCalibrateInMenu)) ?? true
     }
 }
 
