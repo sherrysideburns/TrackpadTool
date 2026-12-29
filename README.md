@@ -58,6 +58,7 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `UserTiles.swift`, `ComboCreator.swift`: Combo creator, tiles of your own
 - `SettingsView.swift`, `ActionsPane.swift`, `MenuBarPanel.swift`, `Welcome.swift`: the settings window, the Actions page, the menu bar dropdown and the first-launch window
 - `Log.swift`: error log, crash and freeze notes
+- `WindowFailures.swift`: sends the window requests to other apps and notes the ones that fail
 
 Every change on GitHub is compiled automatically (see the Actions tab).
 

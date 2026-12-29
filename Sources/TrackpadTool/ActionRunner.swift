@@ -61,7 +61,7 @@ enum AX {
     /// The window under the mouse pointer. Finds the app from the window
     /// list first, so it never asks TrackpadTool itself (which would only
     /// time out).
-    static func windowUnderPointer() -> PointerWindow {
+    static func windowUnderPointer(_ action: WindowAction) -> PointerWindow {
         guard let point = CGEvent(source: nil)?.location,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return .nothing }
@@ -77,20 +77,17 @@ enum AX {
             break
         }
         guard let pid = owner, pid != ownPID else { return .nothing }
-        var element: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &element) == .success,
-              let hit = element else { return .notMinimizable }
-        var value: CFTypeRef?
+        let requests = action.app(pid)
+        guard let hit = requests.element(at: point) else { return .notMinimizable }
         let window: AXUIElement
-        if string(hit, kAXRoleAttribute as String) == (kAXWindowRole as String) {
+        if requests.string(hit, kAXRoleAttribute as String) == (kAXWindowRole as String) {
             window = hit
-        } else if AXUIElementCopyAttributeValue(hit, kAXWindowAttribute as CFString, &value) == .success,
-                  let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() {
-            window = v as! AXUIElement
+        } else if let parent = requests.element(hit, kAXWindowAttribute as String) {
+            window = parent
         } else {
             return .notMinimizable
         }
-        guard isStandardWindow(window) else { return .notMinimizable }
+        guard requests.isStandardWindow(window) else { return .notMinimizable }
         return .window(window, pid)
     }
 
@@ -106,6 +103,11 @@ enum AX {
             return
         }
         set(AXUIElementCreateApplication(app.processIdentifier), kAXFrontmostAttribute as String, true)
+        bringToFront(app)
+    }
+
+    /// The part of `activate` that sends the app no Accessibility request.
+    static func bringToFront(_ app: NSRunningApplication) {
         if #available(macOS 14.0, *) {
             app.activate()
         } else {
@@ -130,7 +132,7 @@ final class ActionRunner {
     /// Apps hidden by "Hide all apps", so "Restore" brings back exactly those.
     private var hiddenByUs: [pid_t] = []
     /// Windows minimized by "Minimize all windows".
-    private var minimizedByUs: [AXUIElement] = []
+    private var minimizedByUs: [(window: AXUIElement, pid: pid_t)] = []
     /// The app that was in front before hiding/minimizing.
     private var frontBefore: pid_t?
 
@@ -228,10 +230,12 @@ final class ActionRunner {
                 AX.set(AXUIElementCreateApplication(pid), kAXHiddenAttribute as String, false)
             }
         }
-        for window in minimizedByUs {
-            AX.set(window, kAXMinimizedAttribute as String, false)
-        }
-        if let pid = frontBefore, let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated {
+        let action = WindowAction(.restoreHiddenApps)
+        defer { action.finish() }
+        Self.unminimize(minimizedByUs, action)
+        // Not an app that just failed to answer.
+        if let pid = frontBefore, !action.app(pid).unanswered,
+           let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { AX.activate(app) }
         }
         hiddenByUs = []
@@ -256,21 +260,23 @@ final class ActionRunner {
     private var minimizedSingles: [(window: AXUIElement, pid: pid_t)] = []
 
     func minimizeFrontWindow() {
+        let action = WindowAction(.minimizeWindow)
+        defer { action.finish() }
         let target: (window: AXUIElement, pid: pid_t)?
-        let underPointer = SettingsStore.shared.settings.minimizeUnderPointer ? AX.windowUnderPointer() : .nothing
+        let underPointer = SettingsStore.shared.settings.minimizeUnderPointer ? AX.windowUnderPointer(action) : .nothing
         if case .window(let window, let pid) = underPointer {
             target = (window, pid)
         } else if case .notMinimizable = underPointer {
             // Pointing at a dialog or palette: don't minimize some other window instead.
             return
         } else if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID,
-                  let window = WindowSnapper.focusedWindow() {
+                  let window = WindowSnapper.focusedWindow(action.app(app.processIdentifier)) {
             target = (window, app.processIdentifier)
         } else {
             target = nil
         }
         guard let t = target else { return }
-        if AX.set(t.window, kAXMinimizedAttribute as String, true) {
+        if action.app(t.pid).set(t.window, kAXMinimizedAttribute as String, true, step: .minimizing) {
             minimizedSingles.append((t.window, t.pid))
             if minimizedSingles.count > 50 { minimizedSingles.removeFirst() }
         }
@@ -279,15 +285,20 @@ final class ActionRunner {
     /// Every minimized window of every app comes back from the Dock; the one
     /// minimized last ends up in front.
     func restoreAllMinimized() {
+        let action = WindowAction(.restoreAllMinimized)
+        defer { action.finish() }
         var restored: [(window: AXUIElement, app: NSRunningApplication)] = []
         for app in regularApps() {
-            for window in AX.windows(of: app.processIdentifier)
-            where AX.isStandardWindow(window) && AX.bool(window, kAXMinimizedAttribute as String) == true {
+            let requests = action.app(app.processIdentifier)
+            for window in requests.windows()
+            where requests.isStandardWindow(window) && requests.bool(window, kAXMinimizedAttribute as String) == true {
                 if app.isHidden {
                     _ = app.unhide()
                     forget(pid: app.processIdentifier)
                 }
-                if AX.set(window, kAXMinimizedAttribute as String, false) { restored.append((window, app)) }
+                if requests.set(window, kAXMinimizedAttribute as String, false, step: .bringingBack) {
+                    restored.append((window, app))
+                }
             }
         }
         // Prefer the window minimized last by TrackpadTool, if it came back.
@@ -297,8 +308,7 @@ final class ActionRunner {
         minimizedSingles = []
         minimizedByUs = []
         if let front = last {
-            AX.activate(front.app)
-            AXUIElementPerformAction(front.window, kAXRaiseAction as CFString)
+            bringForward(front.window, of: front.app, action.app(front.app.processIdentifier))
         } else {
             GlassHUD.shared.show(symbol: "dock.rectangle", text: "No minimized windows")
         }
@@ -306,14 +316,26 @@ final class ActionRunner {
 
     func restoreLastMinimized() {
         // Skip windows that were closed or brought back some other way.
+        let action = WindowAction(.restoreMinimizedWindow)
+        defer { action.finish() }
         while let last = minimizedSingles.popLast() {
-            guard let app = NSRunningApplication(processIdentifier: last.pid), !app.isTerminated,
-                  AX.bool(last.window, kAXMinimizedAttribute as String) == true else { continue }
-            AX.set(last.window, kAXMinimizedAttribute as String, false)
-            AX.activate(app)
-            AXUIElementPerformAction(last.window, kAXRaiseAction as CFString)
+            guard let app = NSRunningApplication(processIdentifier: last.pid), !app.isTerminated else { continue }
+            let requests = action.app(last.pid)
+            let minimized = requests.bool(last.window, kAXMinimizedAttribute as String)
+            if requests.unanswered { return }
+            guard minimized == true else { continue }
+            requests.set(last.window, kAXMinimizedAttribute as String, false, step: .bringingBack)
+            bringForward(last.window, of: app, requests)
             return
         }
+    }
+
+    /// Puts a window that came back from the Dock in front.
+    private func bringForward(_ window: AXUIElement, of app: NSRunningApplication, _ requests: AppRequests) {
+        requests.set(AXUIElementCreateApplication(requests.pid), kAXFrontmostAttribute as String, true, step: .bringingBack)
+        guard !requests.unanswered else { return }
+        AX.bringToFront(app)
+        requests.perform(window, kAXRaiseAction as String, step: .bringingBack)
     }
 
     // MARK: Minimize all
@@ -322,13 +344,30 @@ final class ActionRunner {
         if hiddenByUs.isEmpty && minimizedByUs.isEmpty {
             frontBefore = frontOtherApp()
         }
-        for app in regularApps() where !app.isHidden {
-            for window in AX.windows(of: app.processIdentifier)
-            where AX.isStandardWindow(window) && AX.bool(window, kAXMinimizedAttribute as String) == false {
-                if AX.set(window, kAXMinimizedAttribute as String, true) {
-                    minimizedByUs.append(window)
+        let action = WindowAction(.minimizeAllWindows)
+        defer { action.finish() }
+        let pids = regularApps().filter { !$0.isHidden }.map(\.processIdentifier)
+        minimizedByUs += Self.minimize(pids, action)
+    }
+
+    /// Minimizes the open windows of these apps; returns the ones that went.
+    static func minimize(_ pids: [pid_t], _ action: WindowAction) -> [(window: AXUIElement, pid: pid_t)] {
+        var minimized: [(window: AXUIElement, pid: pid_t)] = []
+        for pid in pids {
+            let requests = action.app(pid)
+            for window in requests.windows()
+            where requests.isStandardWindow(window) && requests.bool(window, kAXMinimizedAttribute as String) == false {
+                if requests.set(window, kAXMinimizedAttribute as String, true, step: .minimizing) {
+                    minimized.append((window, pid))
                 }
             }
+        }
+        return minimized
+    }
+
+    static func unminimize(_ windows: [(window: AXUIElement, pid: pid_t)], _ action: WindowAction) {
+        for (window, pid) in windows {
+            action.app(pid).set(window, kAXMinimizedAttribute as String, false, step: .bringingBack)
         }
     }
 

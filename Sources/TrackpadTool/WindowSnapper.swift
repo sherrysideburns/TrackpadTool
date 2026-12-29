@@ -7,21 +7,34 @@ enum WindowSnapper {
     /// Frames before a snap, so "Restore window size" can put them back.
     private static var saved: [(window: AXUIElement, frame: CGRect)] = []
 
-    /// Snaps `window`, or the front window when none is given.
-    static func perform(_ action: ActionKind, window given: AXUIElement? = nil) {
-        guard let window = given ?? focusedWindow(), let frame = frame(of: window) else { return }
+    /// Snaps the front window.
+    static func perform(_ action: ActionKind) {
+        // Our own windows (Settings) can't be moved through Accessibility
+        // from our own main thread; the request would only time out.
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID else { return }
+        let run = WindowAction(action)
+        defer { run.finish() }
+        let requests = run.app(app.processIdentifier)
+        guard let window = focusedWindow(requests) else { return }
+        perform(window, requests)
+    }
+
+    /// Does the action of `requests` to `window`.
+    static func perform(_ window: AXUIElement, _ requests: AppRequests) {
+        guard let frame = frame(of: window, requests) else { return }
+        let action = requests.action.kind
         switch action {
         case .toggleMaximizeWindow:
             // Already filling the screen and we know its old size: put it back.
             if let area = screenArea(for: frame), isClose(frame, part(area, x: 0, y: 0, w: 1, h: 1)),
                let i = saved.lastIndex(where: { CFEqual($0.window, window) }) {
-                setFrame(window, saved[i].frame)
+                setFrame(window, saved[i].frame, requests)
                 saved.remove(at: i)
                 return
             }
         case .restoreWindowSize:
             if let i = saved.lastIndex(where: { CFEqual($0.window, window) }) {
-                setFrame(window, saved[i].frame)
+                setFrame(window, saved[i].frame, requests)
                 saved.remove(at: i)
             }
             return
@@ -30,7 +43,7 @@ enum WindowSnapper {
         }
         guard let t = target(action, frame: frame) else { return }
         remember(window, frame)
-        setFrame(window, t.integral)
+        setFrame(window, t.integral, requests)
     }
 
     /// Where an action puts a window that's now at `frame` (top-left
@@ -78,14 +91,21 @@ enum WindowSnapper {
     /// Makes every open (not minimized, not hidden) window fill its screen.
     /// "Restore window size" puts each one back.
     static func maximizeAll() {
-        for app in regularApps() where !app.isHidden {
-            for window in AX.windows(of: app.processIdentifier)
-            where AX.isStandardWindow(window) && AX.bool(window, kAXMinimizedAttribute as String) != true {
-                guard let frame = frame(of: window), let screen = screen(containing: frame) else { continue }
+        let action = WindowAction(.maximizeAllWindows)
+        defer { action.finish() }
+        maximize(regularApps().filter { !$0.isHidden }.map(\.processIdentifier), action)
+    }
+
+    static func maximize(_ pids: [pid_t], _ action: WindowAction) {
+        for pid in pids {
+            let requests = action.app(pid)
+            for window in requests.windows()
+            where requests.isStandardWindow(window) && requests.bool(window, kAXMinimizedAttribute as String) != true {
+                guard let frame = frame(of: window, requests), let screen = screen(containing: frame) else { continue }
                 let full = part(axRect(fromCocoa: screen.visibleFrame), x: 0, y: 0, w: 1, h: 1)
                 if isClose(frame, full) { continue }
                 remember(window, frame)
-                setFrame(window, full.integral)
+                setFrame(window, full.integral, requests)
             }
         }
     }
@@ -117,22 +137,13 @@ enum WindowSnapper {
         if saved.count > 50 { saved.removeFirst() }
     }
 
-    static func focusedWindow() -> AXUIElement? {
-        // Our own windows (Settings) can't be moved through Accessibility
-        // from our own main thread; the request would only time out.
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID else { return nil }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &value) == .success,
-              let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
-        return (v as! AXUIElement)
+    static func focusedWindow(_ requests: AppRequests) -> AXUIElement? {
+        requests.element(AXUIElementCreateApplication(requests.pid), kAXFocusedWindowAttribute as String)
     }
 
-    static func frame(of window: AXUIElement) -> CGRect? {
-        var posValue: CFTypeRef?, sizeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posValue) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue) == .success,
-              let pv = posValue, let sv = sizeValue,
+    static func frame(of window: AXUIElement, _ requests: AppRequests) -> CGRect? {
+        guard let pv = requests.value(window, kAXPositionAttribute as String),
+              let sv = requests.value(window, kAXSizeAttribute as String),
               CFGetTypeID(pv) == AXValueGetTypeID(), CFGetTypeID(sv) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero, size = CGSize.zero
         AXValueGetValue(pv as! AXValue, .cgPoint, &point)
@@ -140,13 +151,13 @@ enum WindowSnapper {
         return CGRect(origin: point, size: size)
     }
 
-    private static func setFrame(_ window: AXUIElement, _ rect: CGRect) {
+    private static func setFrame(_ window: AXUIElement, _ rect: CGRect, _ requests: AppRequests) {
         var point = rect.origin, size = rect.size
         guard let pv = AXValueCreate(.cgPoint, &point), let sv = AXValueCreate(.cgSize, &size) else { return }
         // Size, then position, then size again: some apps clamp the size to the old screen.
-        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sv)
-        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, pv)
-        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sv)
+        requests.set(window, kAXSizeAttribute as String, sv, step: .moving)
+        requests.set(window, kAXPositionAttribute as String, pv, step: .moving)
+        requests.set(window, kAXSizeAttribute as String, sv, step: .moving)
     }
 
     /// Height of the main display, which anchors both coordinate systems.
@@ -189,15 +200,20 @@ final class LaunchPlacer {
     }
 
     /// The window appears a moment after the app starts: try for a few seconds.
-    private func place(_ app: NSRunningApplication, _ position: LaunchPosition, attempt: Int) {
+    private func place(_ app: NSRunningApplication, _ position: LaunchPosition, attempt: Int,
+                       action: WindowAction? = nil) {
+        // One action for all the tries, so its failures are noted once.
+        let action = action ?? WindowAction(position.place)
         DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.6 : 0.5)) { [weak self] in
-            guard !app.isTerminated else { return }
-            if let window = AX.windows(of: app.processIdentifier).first(where: { AX.isStandardWindow($0) }) {
-                WindowSnapper.perform(position.place, window: window)
+            guard !app.isTerminated else { return action.finish() }
+            let requests = action.app(app.processIdentifier)
+            if let window = requests.windows().first(where: { requests.isStandardWindow($0) }) {
+                WindowSnapper.perform(window, requests)
                 Log.breadcrumb("Placed \(position.name) → \(position.place.title)")
-            } else if attempt < 8 {
-                self?.place(app, position, attempt: attempt + 1)
+            } else if attempt < 8, !requests.unanswered, let self = self {
+                return self.place(app, position, attempt: attempt + 1, action: action)
             }
+            action.finish()
         }
     }
 }
