@@ -240,6 +240,8 @@ final class GlassMenuController {
 
 private let unit: CGFloat = 64
 private let gap: CGFloat = 10
+/// The orange bars at the top (Accessibility, no trackpad).
+private let noticeHeight: CGFloat = 44
 /// The menu with its rows, like the Combos page.
 let listWidth: CGFloat = 420
 
@@ -269,6 +271,7 @@ struct GlassMenuView: View {
                 if state.isShown {
                     VStack(spacing: gap) {
                         if !status.accessibilityTrusted { permissionNotice }
+                        if let message = TrackpadWatch.message(status.trackpad) { trackpadNotice(message) }
                         comboRows
                     }
                 }
@@ -358,8 +361,12 @@ struct GlassMenuView: View {
     }
 
     /// Room for the rows and their gestures between the top bar and the buttons.
+    /// The window has a fixed height: each bar on top (Accessibility, no
+    /// trackpad) takes its room from the list, so the buttons stay in view.
     private var advancedScrollHeight: CGFloat {
-        GlassMenuController.size(advanced: true).height - glassMargin * 2 - unit - 44 - gap * 2
+        let bars = (status.accessibilityTrusted ? 0 : 1) + (TrackpadWatch.message(status.trackpad) == nil ? 0 : 1)
+        return GlassMenuController.size(advanced: true).height - glassMargin * 2 - unit - 44 - gap * 2
+            - CGFloat(bars) * (noticeHeight + gap)
     }
 
     /// A gesture group without tiles (TipTap, edges, force press): a
@@ -494,11 +501,33 @@ struct GlassMenuView: View {
                 .help("Opens Privacy & Security › Accessibility in System Settings")
         }
         .padding(.horizontal, 16)
-        .frame(width: listWidth, height: 44)
+        .frame(width: listWidth, height: noticeHeight)
         .opacity(state.contentShown ? 1 : 0)
         .glassSurface(.regular, tint: .orange, in: Capsule())
         .glassEntrance(materialize: true)
         .glassMorph("permission", in: glass)
+    }
+
+    /// The same bar for a missing trackpad or an unsupported macOS, without
+    /// a button: there's nothing to press, it comes back by itself.
+    private func trackpadNotice(_ message: (title: String, detail: String)) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message.title).font(.system(size: 12, weight: .semibold))
+                Text(message.detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(width: listWidth, height: noticeHeight)
+        .opacity(state.contentShown ? 1 : 0)
+        .glassSurface(.regular, tint: .orange, in: Capsule())
+        .glassEntrance(materialize: true)
+        .glassMorph("trackpad", in: glass)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Actions

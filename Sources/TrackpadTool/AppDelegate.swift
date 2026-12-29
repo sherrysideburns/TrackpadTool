@@ -292,6 +292,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             glassMenu.close()
             return
         }
+        // Opening a menu looks for trackpads straight away, not at the next 10 s check.
+        if !popover.isShown { MultitouchReader.shared.refreshDevicesIfNeeded(now: true) }
         // macOS 26 and later: glass like Control Center (tiles, or in
         // Advanced mode one pane with every gesture). Older macOS: the popover.
         if !popover.isShown && glassAvailable {

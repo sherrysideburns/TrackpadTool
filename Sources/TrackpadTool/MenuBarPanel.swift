@@ -27,6 +27,22 @@ struct MenuBarPanel: View {
                 .background(Color.orange.opacity(0.12))
                 Divider()
             }
+            if let message = TrackpadWatch.message(status.trackpad) {
+                // No trackpad, or this macOS can't read one: nothing to press.
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(message.title).font(.system(size: 12))
+                        Text(message.detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .accessibilityElement(children: .combine)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.12))
+                Divider()
+            }
             if Log.previousSessionEndedUnexpectedly && !ui.crashNoticeDismissed {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
