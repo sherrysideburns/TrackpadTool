@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var welcomeWindow: NSWindow?
     private var reportWindow: NSWindow?
     private var calibrationWindow: NSWindow?
+    private var updateWindow: NSWindow?
+    private var updateTimer: Timer?
     private var retryTimer: Timer?
     private let popover = NSPopover()
     private let status = StatusWatcher.shared
@@ -59,6 +61,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if !SettingsStore.shared.isFirstLaunch { SettingsStore.shared.moveOldComboFiles() }
         SettingsStore.shared.switchAllModulesOnOnce()
 
+        UpdateChecker.shared.onFound = { [weak self] release, byButton in
+            self?.showUpdate(release, byButton: byButton)
+        }
+        // On first launch this waits until the welcome window is closed.
+        if !SettingsStore.shared.isFirstLaunch { startUpdateChecks() }
+
         if SettingsStore.shared.isFirstLaunch {
             showWelcome(firstLaunch: true)
         } else if !AX.isTrusted {
@@ -98,6 +106,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.breadcrumb("Opened Report a problem")
         NSApp.activate(ignoringOtherApps: true)
         reportWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The daily check: shortly after the start, then once an hour and after
+    /// the Mac wakes it looks whether one is due.
+    private func startUpdateChecks() {
+        guard updateTimer == nil else { return }
+        let check = { UpdateChecker.shared.checkIfDue() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: check)
+        let timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in check() }
+        timer.tolerance = 60
+        updateTimer = timer
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            // The network takes a moment to come back.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: check)
+        }
+    }
+
+    /// The "new version" window. From the daily check it comes to the front
+    /// without taking over your typing; from "Check now" it takes focus.
+    private func showUpdate(_ release: AppRelease, byButton: Bool) {
+        let view = UpdateView(
+            release: release,
+            currentVersion: UpdateChecker.shared.currentVersion,
+            onSkip: { [weak self] in
+                UpdateChecker.shared.skip(release.version)
+                self?.updateWindow?.close()
+            },
+            onLater: { [weak self] in self?.updateWindow?.close() },
+            onDownload: { [weak self] in
+                NSWorkspace.shared.open(release.page)
+                self?.updateWindow?.close()
+            }
+        )
+        if let window = updateWindow {
+            window.contentViewController = NSHostingController(rootView: view)
+        } else {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.styleMask = [.titled, .closable]
+            window.title = "A new version of TrackpadTool"
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center()
+            updateWindow = window
+        }
+        if byButton {
+            NSApp.activate(ignoringOtherApps: true)
+            updateWindow?.makeKeyAndOrderFront(nil)
+        } else {
+            updateWindow?.orderFrontRegardless()
+        }
     }
 
     /// Force press calibration, in its own window (from Settings or the dropdown).
@@ -378,7 +438,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 status.watch("settings", false)
                 releaseSettingsLater()
             }
-            if window === welcomeWindow { status.watch("welcome", false) }
+            if window === welcomeWindow {
+                status.watch("welcome", false)
+                // Not when it only closes to be opened afresh.
+                DispatchQueue.main.async {
+                    if self.welcomeWindow?.isVisible != true { self.startUpdateChecks() }
+                }
+            }
+            if window === updateWindow { updateWindow = nil }
             if window === calibrationWindow {
                 calibrationWindow = nil
                 // Force presses work again, whether or not the view noticed it closed.

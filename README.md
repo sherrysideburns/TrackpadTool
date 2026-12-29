@@ -13,6 +13,7 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 - **Per app:** give a gesture a different action in one app (Advanced mode).
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).
 - **Combo creator** (Advanced mode): save rows of your setup as tiles of your own, import and export them as `.tpt` files to share, and choose which tiles show on the Combos page. Imported files are always shown for review first.
+- **New versions:** TrackpadTool asks GitHub once a day whether there's a newer release and shows a small window with what's new and a **Download…** button to that release's page. **Check now** in Settings › General asks right away.
 
 Simple by default: rarely used options only appear after switching on **Advanced mode** in Settings › General.
 
@@ -29,6 +30,8 @@ TrackpadTool needs macOS 13 Ventura or newer and a trackpad.
 ## Privacy
 
 TrackpadTool works entirely on your Mac and sends nothing anywhere. It reads finger positions on the trackpad, not what you type or what's on screen. Its error log (`~/Library/Logs/TrackpadTool`) only records errors, crashes and freezes, and stays on your Mac unless you share it. **Report a problem…** (Settings › General) shows you the whole report before you send it yourself, by email or as a GitHub issue; email addresses, folders, your name and your Mac's name are taken out. Web addresses stay. To be safe, the words right after a folder path can be hidden along with it.
+
+There is one exception: once a day TrackpadTool asks GitHub for the newest version of TrackpadTool. Nothing about you or your Mac is added to that request (no cookies, no identifier; only the app's name). GitHub does see your internet address, as with any visit to a website. To switch it off, go to **Settings › General** and turn off **Check for a new version once a day**; TrackpadTool then only asks when you click **Check now**. Downloading is up to you, in your browser.
 
 ## Build it yourself
 
@@ -59,6 +62,7 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `UserTiles.swift`, `ComboCreator.swift`: Combo creator, tiles of your own
 - `SettingsView.swift`, `ActionsPane.swift`, `MenuBarPanel.swift`, `Welcome.swift`: the settings window, the Actions page, the menu bar dropdown and the first-launch window
 - `Log.swift`: error log, crash and freeze notes
+- `UpdateCheck.swift`, `UpdateWindow.swift`: the daily check for a new version and its window
 
 Every change on GitHub is compiled automatically (see the Actions tab).
 
