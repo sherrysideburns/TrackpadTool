@@ -137,6 +137,32 @@ enum WindowSnapper {
         if saved.count > 50 { saved.removeFirst() }
     }
 
+    /// Only looks at the front window, without noting a failure: for showing
+    /// or following a window, outside a window action.
+    static func focusedWindow() -> AXUIElement? {
+        // Our own windows (Settings) can't be moved through Accessibility
+        // from our own main thread; the request would only time out.
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != AX.ownPID else { return nil }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
+    }
+
+    /// Where a window is, without noting a failure.
+    static func frame(of window: AXUIElement) -> CGRect? {
+        var posValue: CFTypeRef?, sizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posValue) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue) == .success,
+              let pv = posValue, let sv = sizeValue,
+              CFGetTypeID(pv) == AXValueGetTypeID(), CFGetTypeID(sv) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero, size = CGSize.zero
+        AXValueGetValue(pv as! AXValue, .cgPoint, &point)
+        AXValueGetValue(sv as! AXValue, .cgSize, &size)
+        return CGRect(origin: point, size: size)
+    }
+
     static func focusedWindow(_ requests: AppRequests) -> AXUIElement? {
         requests.element(AXUIElementCreateApplication(requests.pid), kAXFocusedWindowAttribute as String)
     }

@@ -58,6 +58,12 @@ enum AX {
         case nothing
     }
 
+    /// Only looks which window is under the mouse pointer, without noting a
+    /// failure: for showing something, outside a window action.
+    static func windowUnderPointer() -> PointerWindow {
+        windowUnderPointer(WindowAction(.minimizeWindow, log: LogWriter { _, _ in }))
+    }
+
     /// The window under the mouse pointer. Finds the app from the window
     /// list first, so it never asks TrackpadTool itself (which would only
     /// time out).
