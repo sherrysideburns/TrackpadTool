@@ -28,7 +28,7 @@ TrackpadTool needs macOS 13 Ventura or newer and a trackpad.
 
 ## Privacy
 
-TrackpadTool works entirely on your Mac and sends nothing anywhere. It reads finger positions on the trackpad, not what you type or what's on screen. Its error log (`~/Library/Logs/TrackpadTool`) only records errors, crashes and freezes, and stays on your Mac unless you share it. **Report a problem…** (Settings › General) shows you the whole report before you send it yourself, by email or as a GitHub issue; your name, your Mac's name and your home folder are taken out.
+TrackpadTool works entirely on your Mac and sends nothing anywhere. It reads finger positions on the trackpad, not what you type or what's on screen. Its error log (`~/Library/Logs/TrackpadTool`) only records errors, crashes and freezes, and stays on your Mac unless you share it. **Report a problem…** (Settings › General) shows you the whole report before you send it yourself, by email or as a GitHub issue; email addresses, folders, your name and your Mac's name are taken out. Web addresses stay. To be safe, the words right after a folder path can be hidden along with it.
 
 ## Build it yourself
 
