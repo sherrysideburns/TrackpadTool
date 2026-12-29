@@ -40,7 +40,7 @@ enum ProblemReport {
         }
         lines.append("")
         lines.append("Last log lines:")
-        lines.append(logTail ?? scrub(Log.tail(lines: 300)))
+        lines.append(scrub(logTail ?? Log.tail(lines: 300)))
         return lines.joined(separator: "\n")
     }
 
@@ -54,25 +54,172 @@ enum ProblemReport {
         return body
     }
 
-    private static var encoder: JSONEncoder {
+    /// Writes the settings part of the report. Slashes stay as they are, so
+    /// scrub recognises the folders in it.
+    static var encoder: JSONEncoder {
         let e = JSONEncoder()
-        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return e
     }
 
-    /// Takes out the home folder, the user's account and full name, and the
-    /// Mac's name.
-    static func scrub(_ text: String) -> String {
-        var out = text.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        for word in personalWords {
+    /// The GitHub issue title: the first line of what was typed, cleaned.
+    static func issueTitle(description: String) -> String {
+        // Clean first: cutting first could leave half an address behind.
+        let firstLine = scrub(description).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return firstLine.isEmpty ? "Problem report (\(AppInfo.version))" : String(firstLine.prefix(80))
+    }
+
+    /// The message of the email; the report itself is attached.
+    static func mailText(description: String) -> String {
+        let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "The report is attached." : scrub(text)
+    }
+
+    /// Takes out folders, email addresses, the user's account and full name,
+    /// and the Mac's name.
+    static func scrub(_ text: String, home: String = NSHomeDirectory(), names: [String] = personalWords) -> String {
+        // Folders first (the home folder holds the account name), then email
+        // addresses, so a name inside one doesn't leave the domain behind.
+        var out = hideFolders(in: text, home: home)
+        out = out.replacingOccurrences(of: emailPattern, with: "[email]", options: .regularExpression)
+        for word in names {
             out = out.replacingOccurrences(of: word, with: "[removed]", options: .caseInsensitive)
+        }
+        return out
+    }
+
+    /// An address needs a domain ending of at least two letters, so "me@home"
+    /// and "@ 5 pm" stay.
+    private static let emailPattern =
+        #"(?!['’])[\p{L}\p{M}\p{N}._%+\-'’!#$&*~^|]+@(?:[\p{L}\p{M}\p{N}_\-]+\.)+(?:xn--[A-Za-z0-9\-]+|\p{L}[\p{L}\p{M}]+)"#
+
+    /// Top folders that make even a one-part path, like "/tmp", a folder.
+    private static let topFolders: Set<String> = [
+        "volumes", "private", "tmp", "var", "applications", "library", "system", "opt", "etc", "usr",
+    ]
+
+    /// Replaces folder and file paths. A folder name may hold spaces, so a
+    /// path runs on to the next punctuation: better too much hidden than too
+    /// little. Web addresses stay.
+    private static func hideFolders(in text: String, home: String) -> String {
+        let chars = Array(text)
+        let homeChars = Array(home.count > 1 ? home : "")
+
+        func has(_ prefix: [Character], at i: Int) -> Bool {
+            guard !prefix.isEmpty, i + prefix.count <= chars.count else { return false }
+            return prefix.indices.allSatisfy { chars[i + $0].lowercased() == prefix[$0].lowercased() }
+        }
+        func isSpace(at i: Int) -> Bool { i >= chars.count || chars[i].isWhitespace }
+        /// Punctuation that ends a path without quotes around it.
+        func isDelimiter(at i: Int) -> Bool {
+            if ",;\"“”)]}>".contains(chars[i]) { return true }
+            return chars[i] == ":" && isSpace(at: i + 1)
+        }
+        /// Whether a folder or file name can start here.
+        func hasName(at i: Int) -> Bool {
+            !isSpace(at: i) && chars[i] != "/" && !isDelimiter(at: i)
+        }
+        /// Whether a path that reaches `i` stops there (so the home folder
+        /// /Users/sam doesn't match /Users/samantha).
+        func endsPath(at i: Int) -> Bool {
+            if i >= chars.count || chars[i].isNewline || isDelimiter(at: i) { return true }
+            if chars[i] == "." { return isSpace(at: i + 1) }
+            guard "'’`".contains(chars[i]) else { return false }
+            return i + 1 >= chars.count || !(chars[i + 1].isLetter || chars[i + 1].isNumber)
+        }
+        /// Where the path that starts at `start` and continues at `from` ends.
+        func pathEnd(start: Int, from: Int) -> Int {
+            // In quotes: up to the matching quote.
+            let quotes: [Character: Character] = ["\"": "\"", "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»"]
+            if start > 0, let closer = quotes[chars[start - 1]] {
+                var k = from
+                while k < chars.count, !chars[k].isNewline {
+                    // An apostrophe in "Anna's" doesn't close the quote.
+                    let apostrophe = (closer == "'" || closer == "’") && k + 1 < chars.count
+                        && (chars[k + 1].isLetter || chars[k + 1].isNumber)
+                    if chars[k] == closer, chars[k - 1] != "\\", !apostrophe { return k }
+                    k += 1
+                }
+            }
+            var k = from
+            var open = 0  // brackets opened inside the path, like "Files (old)"
+            while k < chars.count, !chars[k].isNewline {
+                if "([{<".contains(chars[k]) {
+                    open += 1
+                } else if ")]}>".contains(chars[k]), open > 0 {
+                    open -= 1
+                } else if isDelimiter(at: k) {
+                    break
+                }
+                k += 1
+            }
+            while k > from, chars[k - 1].isWhitespace { k -= 1 }
+            return k
+        }
+        /// What to write instead of a path starting at `i`, and where it ends.
+        func path(at i: Int) -> (String, Int)? {
+            var slash = i
+            var isFileURL = false
+            if has(Array("file:/"), at: i) {
+                isFileURL = true
+                slash = i + 5
+                while slash + 1 < chars.count, chars[slash + 1] == "/" { slash += 1 }
+            }
+            let boundary = isFileURL || i == 0 || chars[i - 1].isWhitespace
+                || "\"'“”‘’«»`()[]{}<>=:".contains(chars[i - 1])
+            if chars[slash] == "~" {
+                guard boundary, has(Array("~/"), at: slash), hasName(at: slash + 2) else { return nil }
+                return ("~/[folder]", pathEnd(start: i, from: slash + 2))
+            }
+            guard chars[slash] == "/" else { return nil }
+
+            if has(homeChars, at: slash) {
+                let after = slash + homeChars.count
+                if after < chars.count, chars[after] == "/" {
+                    guard hasName(at: after + 1) else { return ("~/", after + 1) }
+                    return ("~/[folder]", pathEnd(start: i, from: after + 1))
+                }
+                if endsPath(at: after) { return ("~", after) }
+            }
+            let users = Array("/Users/")
+            if has(users, at: slash), hasName(at: slash + users.count) {
+                return ("/Users/[user]", pathEnd(start: i, from: slash + users.count))
+            }
+
+            // "swipe left / right" is not a path: a name doesn't start with a space.
+            var first = slash + 1
+            while first < chars.count, chars[first] == "/" { first += 1 }
+            guard boundary, hasName(at: first) else { return nil }
+            let end = pathEnd(start: i, from: first)
+            let parts = String(chars[first..<end]).split(separator: "/")
+            let top = (parts.first?.prefix { !$0.isWhitespace } ?? "")
+                .trimmingCharacters(in: .punctuationCharacters).lowercased()
+            guard isFileURL || parts.count >= 2 || topFolders.contains(top) else { return nil }
+            return ("[folder]", end)
+        }
+
+        var out = ""
+        var i = 0
+        while i < chars.count {
+            if "hH".contains(chars[i]), has(Array("http://"), at: i) || has(Array("https://"), at: i) {
+                var end = i
+                while end < chars.count, !chars[end].isWhitespace, !"\"<>“”".contains(chars[end]) { end += 1 }
+                out += String(chars[i..<end])
+                i = end
+            } else if "/~fF".contains(chars[i]), let (replacement, end) = path(at: i) {
+                out += replacement
+                i = end
+            } else {
+                out.append(chars[i])
+                i += 1
+            }
         }
         return out
     }
 
     /// Names to take out, looked up once. (Host.current() can wait on the
     /// network; these answer at once.)
-    private static let personalWords: [String] = {
+    static let personalWords: [String] = {
         let computerName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
         let localName = SCDynamicStoreCopyLocalHostName(nil) as String? ?? ""
         return [NSFullUserName(), NSUserName(), computerName, localName].filter { $0.count >= 3 }
@@ -108,8 +255,8 @@ final class ReportModel: ObservableObject {
     @Published var showPreview = false
     @Published var message: String?
 
-    /// Read and cleaned once per window, not on every keystroke.
-    private lazy var logTail = ProblemReport.scrub(Log.tail(lines: 300))
+    /// Read once per window, not on every keystroke; build cleans it.
+    private lazy var logTail = Log.tail(lines: 300)
 
     var report: String {
         ProblemReport.build(description: description, includeSettings: includeSettings, logTail: logTail)
@@ -135,7 +282,7 @@ struct ReportView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("The report also holds your TrackpadTool and macOS version, Mac model, which modules are on, and the last lines of the error log. Your name, your Mac's name and your home folder are taken out.")
+                Text("The report also holds your TrackpadTool and macOS version, Mac model, which modules are on, and the last lines of the error log. Email addresses, folders, your name and your Mac's name are taken out.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Toggle("Include my settings (which gestures do what, and the apps with their own setup)",
@@ -185,17 +332,15 @@ struct ReportView: View {
         }
         if !ProblemReport.supportEmail.isEmpty { service.recipients = [ProblemReport.supportEmail] }
         service.subject = "TrackpadTool \(AppInfo.version): problem report"
-        let text = model.description.trimmingCharacters(in: .whitespacesAndNewlines)
-        service.perform(withItems: [text.isEmpty ? "The report is attached." : text, file])
+        service.perform(withItems: [ProblemReport.mailText(description: model.description), file])
         Log.breadcrumb("Problem report: opened in Mail")
         onClose()
     }
 
     private func openIssue() {
         var parts = URLComponents(url: ProblemReport.issuesURL, resolvingAgainstBaseURL: false)
-        let firstLine = model.description.split(separator: "\n").first.map(String.init) ?? ""
         parts?.queryItems = [
-            URLQueryItem(name: "title", value: firstLine.isEmpty ? "Problem report (\(AppInfo.version))" : String(firstLine.prefix(80))),
+            URLQueryItem(name: "title", value: ProblemReport.issueTitle(description: model.description)),
             URLQueryItem(name: "body", value: ProblemReport.short(description: model.description)),
         ]
         if let url = parts?.url {
