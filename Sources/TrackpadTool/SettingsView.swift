@@ -553,6 +553,7 @@ struct GeneralPane: View {
     @ObservedObject var nav: NavigationModel
     @StateObject private var login = LoginItemModel()
     @StateObject private var conflicts = ConflictChecker()
+    @ObservedObject private var follow = FollowTest.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -617,8 +618,26 @@ struct GeneralPane: View {
                     Text("Kept in ~/Library/Logs/TrackpadTool. It records errors, crashes, freezes and what TrackpadTool was doing just before, so a problem can be traced. It stays on your Mac unless you share it.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if follow.revealed {
+                    Section {
+                        Picker("Way", selection: $follow.way) {
+                            ForEach(FollowWay.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.radioGroup)
+                    } header: {
+                        Text("Window follow test")
+                    } footer: {
+                        Text("Click another app’s window, then hold ⌃⌥ and slide one finger on the trackpad without clicking.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section {
+                    // ⌥-click shows the hidden window follow test.
                     LabeledContent("Version", value: AppInfo.version)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if NSEvent.modifierFlags.contains(.option) { follow.reveal() }
+                        }
                     LabeledContent("Developer", value: "SherrySideBurns")
                     LabeledContent("Source code and updates") {
                         Link("GitHub", destination: AppInfo.website)
