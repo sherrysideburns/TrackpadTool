@@ -11,6 +11,7 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 - **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize (the front window or the one under the pointer) and bring back, window snapping (halves, quarters, thirds, maximize, next display), tabs, editing (copy, paste, undo, find…), media keys, a volume slider that follows your fingers, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
 - **Actions page** (Advanced mode): every action with what it does and where you use it; attach one to a gesture from there.
 - **Per app:** give a gesture a different action in one app (Advanced mode).
+- **Warns about clashes:** when Rectangle or BetterTouchTool is running and could react to the same input, Combos and General say so and what to switch off.
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).
 - **Combo creator** (Advanced mode): save rows of your setup as tiles of your own, import and export them as `.tpt` files to share, and choose which tiles show on the Combos page. Imported files are always shown for review first.
 
@@ -24,7 +25,7 @@ TrackpadTool needs macOS 13 Ventura or newer and a trackpad.
 2. Open it. The first time, macOS blocks it because it isn't from an Apple-verified developer. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
 3. The welcome window asks you to allow **Accessibility** (System Settings › Privacy & Security › Accessibility). TrackpadTool needs this to move windows, press shortcuts for you and notice clicks. If macOS takes the permission away later (after an update, say), the menu bar icon gets a warning mark and a notification tells you; **Open Settings…** in the menu takes you straight to the right page.
 4. Choose how to start: the Windows-style setup, or empty to pick everything yourself.
-5. If macOS uses the same gestures, both react. The Gestures page tells you which ones to switch off in System Settings › Trackpad. It also warns you when Rectangle or BetterTouchTool is running and could react to the same input, and says what to switch off.
+5. If macOS uses the same gestures, both react. The Gestures page tells you which ones to switch off in System Settings › Trackpad.
 
 ## Privacy
 
