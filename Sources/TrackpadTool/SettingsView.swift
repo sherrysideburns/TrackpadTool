@@ -553,6 +553,7 @@ struct GeneralPane: View {
     @ObservedObject var nav: NavigationModel
     @StateObject private var login = LoginItemModel()
     @StateObject private var conflicts = ConflictChecker()
+    @ObservedObject private var updates = UpdateChecker.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -619,6 +620,7 @@ struct GeneralPane: View {
                 }
                 Section {
                     LabeledContent("Version", value: AppInfo.version)
+                    UpdateRows(updates: updates)
                     LabeledContent("Developer", value: "SherrySideBurns")
                     LabeledContent("Source code and updates") {
                         Link("GitHub", destination: AppInfo.website)
@@ -632,9 +634,33 @@ struct GeneralPane: View {
             }
             .formStyle(.grouped)
         }
-        .onAppear { conflicts.refresh() }
+        .onAppear {
+            conflicts.refresh()
+            updates.clearStatus()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             conflicts.refresh()
+        }
+    }
+}
+
+/// The daily update check: its switch and the "Check now" button.
+struct UpdateRows: View {
+    @ObservedObject var updates: UpdateChecker
+
+    var body: some View {
+        Toggle(isOn: $updates.daily) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Check for a new version once a day")
+                Text("Asks GitHub for the newest release. Nothing about you or your Mac is added.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        HStack {
+            Button("Check now") { updates.checkNow() }
+            if let text = updates.status.text {
+                Text(text).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
