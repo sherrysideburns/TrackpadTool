@@ -39,22 +39,8 @@ enum WindowSnapper {
         let screens = NSScreen.screens
         guard let screen = screen(containing: frame) else { return nil }
         let area = axRect(fromCocoa: screen.visibleFrame)
-        let third: CGFloat = 1.0 / 3.0
+        if let spot = place(action, in: area, gap: gap) { return spot }
         switch action {
-        case .snapLeft: return part(area, x: 0, y: 0, w: 0.5, h: 1)
-        case .snapRight: return part(area, x: 0.5, y: 0, w: 0.5, h: 1)
-        case .snapTop: return part(area, x: 0, y: 0, w: 1, h: 0.5)
-        case .snapBottom: return part(area, x: 0, y: 0.5, w: 1, h: 0.5)
-        case .snapTopLeft: return part(area, x: 0, y: 0, w: 0.5, h: 0.5)
-        case .snapTopRight: return part(area, x: 0.5, y: 0, w: 0.5, h: 0.5)
-        case .snapBottomLeft: return part(area, x: 0, y: 0.5, w: 0.5, h: 0.5)
-        case .snapBottomRight: return part(area, x: 0.5, y: 0.5, w: 0.5, h: 0.5)
-        case .snapLeftThird: return part(area, x: 0, y: 0, w: third, h: 1)
-        case .snapCenterThird: return part(area, x: third, y: 0, w: third, h: 1)
-        case .snapRightThird: return part(area, x: 2 * third, y: 0, w: third, h: 1)
-        case .snapLeftTwoThirds: return part(area, x: 0, y: 0, w: 2 * third, h: 1)
-        case .snapRightTwoThirds: return part(area, x: third, y: 0, w: 2 * third, h: 1)
-        case .maximizeWindow, .toggleMaximizeWindow: return part(area, x: 0, y: 0, w: 1, h: 1)
         case .centerWindow:
             let w = min(frame.width, area.width), h = min(frame.height, area.height)
             return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
@@ -68,6 +54,32 @@ enum WindowSnapper {
                           width: min(rw, 1) * next.width, height: min(rh, 1) * next.height)
         default:
             return nil
+        }
+    }
+
+    /// The fixed place an action gives a window inside a screen's usable
+    /// area, or nil when it depends on the window (center, next display).
+    static func place(_ action: ActionKind, in area: CGRect, gap: CGFloat) -> CGRect? {
+        let third: CGFloat = 1.0 / 3.0
+        func p(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            part(area, x: x, y: y, w: w, h: h, gap: gap)
+        }
+        switch action {
+        case .snapLeft: return p(0, 0, 0.5, 1)
+        case .snapRight: return p(0.5, 0, 0.5, 1)
+        case .snapTop: return p(0, 0, 1, 0.5)
+        case .snapBottom: return p(0, 0.5, 1, 0.5)
+        case .snapTopLeft: return p(0, 0, 0.5, 0.5)
+        case .snapTopRight: return p(0.5, 0, 0.5, 0.5)
+        case .snapBottomLeft: return p(0, 0.5, 0.5, 0.5)
+        case .snapBottomRight: return p(0.5, 0.5, 0.5, 0.5)
+        case .snapLeftThird: return p(0, 0, third, 1)
+        case .snapCenterThird: return p(third, 0, third, 1)
+        case .snapRightThird: return p(2 * third, 0, third, 1)
+        case .snapLeftTwoThirds: return p(0, 0, 2 * third, 1)
+        case .snapRightTwoThirds: return p(third, 0, 2 * third, 1)
+        case .maximizeWindow, .toggleMaximizeWindow: return p(0, 0, 1, 1)
+        default: return nil
         }
     }
 
@@ -98,12 +110,12 @@ enum WindowSnapper {
 
     /// The gap between snapped windows and around them (Gesture settings,
     /// Advanced mode). 0 = windows touch.
-    private static var gap: CGFloat { CGFloat(SettingsStore.shared.settings.windowGap) }
+    static var gap: CGFloat { CGFloat(SettingsStore.shared.settings.windowGap) }
 
     /// A part of the screen area. With a gap, the outer edges keep `gap`
     /// from the screen edge and neighbouring parts keep `gap` between them.
-    private static func part(_ r: CGRect, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) -> CGRect {
-        let g = gap
+    private static func part(_ r: CGRect, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
+                             gap g: CGFloat = WindowSnapper.gap) -> CGRect {
         let inner = r.insetBy(dx: g / 2, dy: g / 2)
         let p = CGRect(x: inner.minX + inner.width * x, y: inner.minY + inner.height * y,
                        width: inner.width * w, height: inner.height * h)
@@ -152,7 +164,7 @@ enum WindowSnapper {
     /// Height of the main display, which anchors both coordinate systems.
     private static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
-    private static func axRect(fromCocoa r: CGRect) -> CGRect {
+    static func axRect(fromCocoa r: CGRect) -> CGRect {
         CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
 

@@ -92,6 +92,12 @@ final class GestureEngine {
         HotKeyCenter.shared.run = { action, shortcut in
             GestureEngine.shared.perform(action, label: "Shortcut \(shortcut.display)")
         }
+        HotKeyCenter.shared.snapKeyChanged = { event in
+            switch event {
+            case .pressed(let key): SnapSpots.shared.press(key)
+            case .released: SnapSpots.shared.release()
+            }
+        }
         LaunchPlacer.shared.start()
     }
 
@@ -99,8 +105,11 @@ final class GestureEngine {
     func reconfigure() {
         tapState.update(settings: store.settings)
         // Keyboard shortcuts are an Advanced feature: off with Advanced mode.
+        // The snap spots key doesn't need Advanced mode.
         HotKeyCenter.shared.update(store.settings.keyShortcuts,
-                                   enabled: store.settings.enabled && store.settings.advancedMode)
+                                   enabled: store.settings.enabled && store.settings.advancedMode,
+                                   snapKey: store.settings.enabled && store.settings.showSnapSpots
+                                       ? store.settings.snapSpotsKey : nil)
         var needsTouch = false, needsClicks = false, needsForce = false
         var swipes3 = false, swipes4 = false
         if store.settings.enabled {

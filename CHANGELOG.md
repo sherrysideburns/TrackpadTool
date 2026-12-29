@@ -3,6 +3,10 @@
 All notable changes to TrackpadTool, newest first.
 From 0.1.0, the first public release, versions follow [semantic versioning](https://semver.org): 0.1.1 is a fix, 0.2.0 adds features.
 
+## 0.7.0 — unreleased
+
+- **Snap spots:** point at a window and hold ⌃⌥Space to see where it can go: a glowing left and right half on every display, or three thirds on a display at least twice as wide as it is high. The window you picked gets a thin outline; let go and everything disappears. Nothing is moved yet. It is on to start with, works without Advanced mode, and you can switch it off or choose another key in General › Snap spots.
+
 ## 0.4.0 — 2026-12-28
 
 - **Says it right away when Accessibility is off:** macOS sometimes takes the Accessibility permission away after an update or a restart, and then gestures do nothing. TrackpadTool now shows it at once: the menu bar icon gets a small warning mark, and a notification says so once (click it to open the right page of System Settings). The menu has an "Open Settings…" button that opens Privacy & Security › Accessibility. Once you allow TrackpadTool again, the icon goes back to normal and gestures work without restarting the app. Right after a start macOS can report the permission as off for a moment; TrackpadTool only warns you when it is still off at the next check, a few seconds later.
