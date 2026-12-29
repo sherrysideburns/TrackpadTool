@@ -550,10 +550,10 @@ final class LoginItemModel: ObservableObject {
 struct GeneralPane: View {
     @EnvironmentObject var store: SettingsStore
     @ObservedObject var status: StatusWatcher
+    @ObservedObject private var follow = FollowTest.shared
     @ObservedObject var nav: NavigationModel
     @StateObject private var login = LoginItemModel()
     @StateObject private var conflicts = ConflictChecker()
-    @ObservedObject private var follow = FollowTest.shared
 
     var body: some View {
         VStack(spacing: 0) {
