@@ -602,8 +602,14 @@ struct GeneralPane: View {
                         }
                     }
                     HStack {
-                        Button("Open log") { NSWorkspace.shared.open(Log.fileURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil) }
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL]) }
+                        Button("Open log") {
+                            Log.flush()
+                            NSWorkspace.shared.open(Log.fileURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+                        }
+                        Button("Show in Finder") {
+                            Log.flush()
+                            NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL])
+                        }
                         Button("Copy log") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(Log.tail(lines: 400), forType: .string)

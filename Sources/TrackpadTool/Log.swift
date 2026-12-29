@@ -135,7 +135,16 @@ enum Log {
     private static let writeLock = NSLock()
     private static var writesSinceCheck = 0
 
-    private static func write(_ level: String, _ message: String) {
+    /// Every line goes through this, so a repeated window failure gets its
+    /// count before anything else is written.
+    static let writer = LogWriter { level, message in append(level, message) }
+
+    /// Writes a pending "more times" line; call before the log file is read.
+    static func flush() { writer.flush() }
+
+    private static func write(_ level: String, _ message: String) { writer.write(level, message) }
+
+    private static func append(_ level: String, _ message: String) {
         os_log("%{public}@", log: osLog, type: level == "ERROR" ? .error : .default, message)
         let line = "\(timestamp()) [\(level)] \(message)\n"
         writeLock.lock(); defer { writeLock.unlock() }
@@ -207,11 +216,13 @@ enum Log {
 
     /// The last lines of the log, newest last.
     static func tail(lines: Int = 300) -> String {
+        flush()
         guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return "" }
         return text.split(separator: "\n", omittingEmptySubsequences: false).suffix(lines).joined(separator: "\n")
     }
 
     static func clear() {
+        writer.discard()
         if fd >= 0 { ftruncate(fd, 0) }
         info("Log cleared")
     }

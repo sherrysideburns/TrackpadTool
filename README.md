@@ -51,6 +51,7 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `GestureEngine.swift`: connects gestures to actions; watches clicks, corner clicks, force press and scrolling
 - `ActionRunner.swift`: runs actions (keys, media keys, Dock features, screenshots)
 - `Volume.swift`: the volume slider (CoreAudio) and its volume bubble
+- `WindowFailures.swift`: sends the window requests to other apps and notes the ones that fail
 - `WindowSnapper.swift`, `WindowSwitcher.swift`: window snapping and the app switcher
 - `HotKeys.swift`, `ShortcutsPane.swift`: global keyboard shortcuts
 - `Moves.swift`, `CombosPane.swift`: the Combos page (rows, tiles, ready combos)
