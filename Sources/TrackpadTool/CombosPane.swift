@@ -80,6 +80,7 @@ struct CombosPane: View {
 
     var body: some View {
         let issues = conflicts.issues(store: store)
+        let otherApps = conflicts.otherAppIssues(store: store)
         VStack(spacing: 0) {
             PaneHeader(title: "Combos",
                        subtitle: advanced
@@ -103,6 +104,10 @@ struct CombosPane: View {
                                button: "Open Trackpad settings") {
                             ConflictChecker.openTrackpadSettings()
                         }
+                    }
+                    if !otherApps.isEmpty {
+                        notice(symbol: "exclamationmark.triangle.fill",
+                               text: otherApps.joined(separator: "\n"))
                     }
                     HStack {
                         Text("Your combo").font(.system(size: 15, weight: .semibold))
@@ -152,12 +157,12 @@ struct CombosPane: View {
         }
     }
 
-    private func notice(symbol: String, text: String, button: String, action: @escaping () -> Void) -> some View {
+    private func notice(symbol: String, text: String, button: String? = nil, action: @escaping () -> Void = {}) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(.orange)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button(button, action: action)
+            if let button { Button(button, action: action) }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.08)))

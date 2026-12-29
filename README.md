@@ -24,7 +24,7 @@ TrackpadTool needs macOS 13 Ventura or newer and a trackpad.
 2. Open it. The first time, macOS blocks it because it isn't from an Apple-verified developer. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
 3. The welcome window asks you to allow **Accessibility** (System Settings › Privacy & Security › Accessibility). TrackpadTool needs this to move windows, press shortcuts for you and notice clicks. If macOS takes the permission away later (after an update, say), the menu bar icon gets a warning mark and a notification tells you; **Open Settings…** in the menu takes you straight to the right page.
 4. Choose how to start: the Windows-style setup, or empty to pick everything yourself.
-5. If macOS uses the same gestures, both react. The Gestures page tells you which ones to switch off in System Settings › Trackpad.
+5. If macOS uses the same gestures, both react. The Gestures page tells you which ones to switch off in System Settings › Trackpad. It also warns you when Rectangle or BetterTouchTool is running and could react to the same input, and says what to switch off.
 
 ## Privacy
 
