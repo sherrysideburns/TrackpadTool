@@ -64,6 +64,7 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `Profiles.swift`, `Combos.swift`: the .tpt file format
 - `UserTiles.swift`, `ComboCreator.swift`: Combo creator, tiles of your own
 - `SettingsView.swift`, `ActionsPane.swift`, `MenuBarPanel.swift`, `Welcome.swift`: the settings window, the Actions page, the menu bar dropdown and the first-launch window
+- `TabReader.swift`, `TabTestView.swift`: the hidden tab test (Option-click the menu bar icon), which reads Chrome's and Safari's windows and tabs
 - `Log.swift`: error log, crash and freeze notes
 - `UpdateCheck.swift`, `UpdateWindow.swift`: the daily check for a new version and its window
 

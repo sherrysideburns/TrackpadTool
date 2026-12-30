@@ -5,6 +5,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
+    private var tabTestWindow: NSWindow?
+    private var tabTestModel: TabTestModel?
     private var reportWindow: NSWindow?
     private var calibrationWindow: NSWindow?
     private var updateWindow: NSWindow?
@@ -188,6 +190,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         calibrationWindow?.makeKeyAndOrderFront(nil)
     }
 
+    /// The hidden "Tab test" window (Option-click on the menu bar icon).
+    private func showTabTest() {
+        if popover.isShown { popover.performClose(nil) }
+        GlassMenuController.shared.close()
+        if tabTestWindow == nil {
+            let model = TabTestModel()
+            let window = NSWindow(contentViewController: NSHostingController(rootView: TabTestView(model: model)))
+            window.styleMask = [.titled, .closable, .resizable]
+            window.title = "Tab test"
+            window.isReleasedWhenClosed = false
+            window.isRestorable = false
+            window.delegate = self
+            window.setContentSize(NSSize(width: 520, height: 600))
+            window.center()
+            tabTestModel = model
+            tabTestWindow = window
+        }
+        Log.breadcrumb("Opened the tab test")
+        NSApp.activate(ignoringOtherApps: true)
+        tabTestWindow?.makeKeyAndOrderFront(nil)
+        tabTestModel?.read()
+    }
+
     /// The first-launch window: Accessibility, then how to start.
     func showWelcome(firstLaunch: Bool = false) {
         welcomeWindow?.close()
@@ -347,6 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     @objc func togglePopover() {
         guard let button = statusItem.button else { return }
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            showTabTest()
+            return
+        }
         let glassMenu = GlassMenuController.shared
         if glassMenu.isShown {
             glassMenu.close()
@@ -451,6 +480,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 // Force presses work again, whether or not the view noticed it closed.
                 ForceCalibration.isActive = false
                 DispatchQueue.main.async { GestureEngine.shared.reconfigure() }
+            }
+            if window === tabTestWindow {
+                // The names are forgotten with the window.
+                tabTestModel?.close()
+                tabTestModel = nil
+                window.contentViewController = nil
+                tabTestWindow = nil
             }
         }
         DispatchQueue.main.async { self.applyDockPolicy() }
