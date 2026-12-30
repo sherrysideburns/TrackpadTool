@@ -1,7 +1,8 @@
 import AppKit
 
-/// Checks which trackpad gestures macOS itself is using, so the settings
-/// window can warn when one of your gestures would clash.
+/// Checks which trackpad gestures macOS itself is using, and whether an app
+/// that may react to the same input is running, so the settings window can
+/// warn when two things would happen at once.
 final class ConflictChecker: ObservableObject {
     @Published private(set) var threeHoriz = false
     @Published private(set) var threeVert = false
@@ -10,6 +11,30 @@ final class ConflictChecker: ObservableObject {
     @Published private(set) var threeFingerDrag = false
     @Published private(set) var notificationCenterSwipe = false
     @Published private(set) var cornerRightClick = false
+    /// Which of the apps in OtherApps.watched are running.
+    @Published private(set) var runningOtherApps: Set<String> = []
+
+    private var appsObservation: NSKeyValueObservation?
+
+    init() {
+        readRunningApps()
+        // Not the launch and quit notifications: macOS doesn't send those
+        // for menu bar apps.
+        appsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.readRunningApps() }
+        }
+    }
+
+    deinit {
+        appsObservation?.invalidate()
+    }
+
+    private func readRunningApps() {
+        let ids = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)
+        let running = OtherApps.watched.intersection(ids)
+        // Apps start and quit all the time: publish only a change in ours.
+        if runningOtherApps != running { runningOtherApps = running }
+    }
 
     /// Built-in trackpad first; the Bluetooth domain only counts when the built-in one has no value.
     private let domains = [
@@ -18,6 +43,7 @@ final class ConflictChecker: ObservableObject {
     ]
 
     func refresh() {
+        readRunningApps()
         // Setting Mission Control / App Exposé to "Off" is stored in the Dock's
         // preferences, not the trackpad's, so check both.
         let verticalInUse = dockFlag("showMissionControlGestureEnabled") || dockFlag("showAppExposeGestureEnabled")
@@ -79,6 +105,15 @@ final class ConflictChecker: ObservableObject {
             lines.append("Your trackpad right-clicks in a bottom corner. Set Secondary click to two fingers in Trackpad › Point & Click.")
         }
         return lines
+    }
+
+    /// Warnings about running apps that may react to the same input.
+    func otherAppIssues(store: SettingsStore) -> [String] {
+        guard !runningOtherApps.isEmpty else { return [] }
+        return OtherApps.warnings(running: runningOtherApps,
+                                  gesturesOn: store.settings.enabled,
+                                  gestureInUse: Gesture.allCases.contains { store.isUsed($0) },
+                                  shortcuts: OtherApps.workingShortcuts(store.settings))
     }
 
     static func openTrackpadSettings() {

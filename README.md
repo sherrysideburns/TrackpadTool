@@ -11,6 +11,7 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 - **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize (the front window or the one under the pointer) and bring back, window snapping (halves, quarters, thirds, maximize, next display), tabs, editing (copy, paste, undo, find…), media keys, a volume slider that follows your fingers, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
 - **Actions page** (Advanced mode): every action with what it does and where you use it; attach one to a gesture from there.
 - **Per app:** give a gesture a different action in one app (Advanced mode).
+- **Warns about clashes:** when Rectangle or BetterTouchTool is running and could react to the same input, Combos and General say so and what to switch off.
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).
 - **Combo creator** (Advanced mode): save rows of your setup as tiles of your own, import and export them as `.tpt` files to share, and choose which tiles show on the Combos page. Imported files are always shown for review first.
 - **New versions:** TrackpadTool asks GitHub once a day whether there's a newer release and shows a small window with what's new and a **Download…** button to that release's page. **Check now** in Settings › General asks right away.

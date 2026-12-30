@@ -735,6 +735,18 @@ struct GestureSettingsSections: View {
                     Text("When macOS uses the same gesture, both react. Switch it off in Trackpad settings to leave it to TrackpadTool.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+
+                let otherApps = conflicts.otherAppIssues(store: store)
+                if !otherApps.isEmpty {
+                    Section {
+                        ForEach(otherApps, id: \.self) { issue in
+                            Label(issue, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout)
+                        }
+                    } header: {
+                        Text("Clashes with other apps")
+                    }
+                }
     }
 
     /// A corner has its own force press action (corner sizes apply to it too).
