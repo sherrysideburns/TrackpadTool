@@ -1,46 +1,41 @@
 import AppKit
 import SwiftUI
 
-/// What a new user starts with.
+/// What a new user starts with: a ready combo, or none.
 enum StartingSetup: String, CaseIterable, Identifiable {
-    case windowsStyle, empty
+    case chill, work, music, noCombo
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .windowsStyle: return "Windows-style setup"
-        case .empty: return "Start empty"
-        }
-    }
+    var combo: ReadyCombo? { MoveCatalog.combos.first { $0.id == rawValue } }
 
-    var symbol: String {
-        switch self {
-        case .windowsStyle: return "macwindow.on.rectangle"
-        case .empty: return "square.dashed"
-        }
-    }
+    var title: String { combo?.name ?? "Start without a combo" }
 
     var summary: String {
         switch self {
-        case .windowsStyle:
-            return "Three fingers down hides all apps, up brings them back, left or right switches apps like ⌘Tab, and TipTap switches tabs."
-        case .empty:
-            return "Every gesture keeps doing what macOS does. Pick the actions you want yourself."
+        case .chill:
+            return "Hide or switch apps with three fingers, open links in a new tab with a three-finger click, and control music from the corners."
+        case .work:
+            return "Minimize and switch windows with three fingers, snap them side by side with four, and click with four to see your desktop."
+        case .music:
+            return "Swipe three fingers for volume and tracks, click with three to play or pause, and use the corners as music buttons."
+        case .noCombo:
+            return "macOS keeps all its gestures. You can pick a combo later on the Combos page."
         }
     }
 
-    var settings: Settings {
-        switch self {
-        case .windowsStyle: return .windowsStyle
-        case .empty: return .empty
-        }
+    /// The rows the combo uses, for its pictures.
+    var rows: [MoveRow] {
+        guard let combo = combo else { return [] }
+        return MoveRow.allCases.filter { combo.moves[$0] != nil }
     }
+
+    var settings: Settings { .starting(with: combo) }
 }
 
 /// The choice on the welcome window (a class, because the @State macro
 /// needs full Xcode).
 final class WelcomeModel: ObservableObject {
-    @Published var choice: StartingSetup = .windowsStyle
+    @Published var choice: StartingSetup = .chill
 }
 
 /// Shown once, the first time TrackpadTool opens: what it does, the
@@ -59,7 +54,7 @@ struct WelcomeView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
@@ -93,11 +88,11 @@ struct WelcomeView: View {
 
             if choosesSetup {
                 step(2, "Choose how to start") {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
                         ForEach(StartingSetup.allCases) { setup in
                             choiceRow(setup)
                         }
-                        Text("You can change every gesture later, or switch setups on the Combos page.")
+                        Text("You can change every gesture later, or switch combos on the Combos page.")
                             .font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -105,7 +100,7 @@ struct WelcomeView: View {
             }
 
             step(choosesSetup ? 3 : 2, "Check for clashes") {
-                Text("If macOS uses the same gestures, both react. The Gestures page tells you which ones to switch off in Trackpad settings.")
+                Text("If macOS uses the same gestures, both react. The Combos page shows you which ones to switch off in Trackpad settings.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -117,8 +112,8 @@ struct WelcomeView: View {
                     .controlSize(.large)
             }
         }
-        .padding(24)
-        .frame(width: 520)
+        .padding(20)
+        .frame(width: 560)
     }
 
     private func step<Content: View>(_ number: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -142,14 +137,23 @@ struct WelcomeView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    // Level with the name, which sits beside the pictures.
+                    .frame(height: setup.rows.isEmpty ? nil : 26)
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(setup.title, systemImage: setup.symbol).font(.body.weight(.medium))
+                    HStack(spacing: 8) {
+                        Text(setup.title).font(.body.weight(.medium))
+                        Spacer(minLength: 0)
+                        ForEach(setup.rows) { row in
+                            GestureArt(row: row).frame(width: 42, height: 26)
+                        }
+                    }
                     Text(setup.summary).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8)
                 .fill(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04)))
@@ -158,5 +162,6 @@ struct WelcomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
