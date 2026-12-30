@@ -43,11 +43,15 @@ final class GestureEngine {
         // These run on the click watcher's thread: they only read tapState.
         let state = tapState
         clickTap.actionForClick = { touches in
-            GestureEngine.clickAction(touches, state.read())
+            let snap = state.read()
+            // Practising: clicks pass through to macOS unchanged.
+            if snap.practising { return nil }
+            return GestureEngine.clickAction(touches, snap)
         }
         clickTap.actionForForcePress = { point in
             // A corner with its own force press action wins; otherwise Force press.
             let snap = state.read()
+            if snap.practising { return nil }
             if let p = point, let corner = GestureEngine.corner(p, snap.settings),
                let c = GestureEngine.action(for: corner.forceGesture, snap) {
                 return c
@@ -99,6 +103,24 @@ final class GestureEngine {
             }
         }
         LaunchPlacer.shared.start()
+    }
+
+    /// Practice mode, for the welcome window's practice page. Off by default.
+    /// While on, a recognised gesture goes to `onPracticeGesture` instead of
+    /// being carried out, and clicks and force presses pick no action.
+    private(set) var practising = false
+    /// Gets each recognised gesture while practising (main thread).
+    var onPracticeGesture: ((Gesture) -> Void)?
+
+    func setPractising(_ on: Bool) {
+        guard practising != on else { return }
+        practising = on
+        tapState.update(practising: on)
+        // Don't leave a switcher or slider running into practice.
+        if on {
+            endSwitcherSession()
+            endSlider()
+        }
     }
 
     /// Call whenever settings change.
@@ -216,6 +238,10 @@ final class GestureEngine {
     private func handle(_ event: GestureRecognizer.Event) {
         switch event {
         case .trigger(let gesture):
+            if practising {
+                onPracticeGesture?(gesture)
+                return
+            }
             if let c = config(for: gesture) { perform(c, gesture: gesture) }
         case .step(let direction):
             if switcherSession { WindowSwitcher.shared.step(direction) }
@@ -287,6 +313,8 @@ final class TapSnapshot {
     struct Values {
         var settings: Settings
         var frontApp: String?
+        /// Practice mode: clicks and force presses pick no action.
+        var practising = false
     }
 
     private let lock = NSLock()
@@ -299,6 +327,7 @@ final class TapSnapshot {
 
     func update(settings: Settings) { lock.lock(); values.settings = settings; lock.unlock() }
     func update(frontApp: String?) { lock.lock(); values.frontApp = frontApp; lock.unlock() }
+    func update(practising: Bool) { lock.lock(); values.practising = practising; lock.unlock() }
 }
 
 /// Watches trackpad clicks (3/4-finger clicks, corner clicks) and force

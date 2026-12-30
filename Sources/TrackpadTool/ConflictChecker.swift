@@ -79,18 +79,39 @@ final class ConflictChecker: ObservableObject {
         return (CFPreferencesCopyAppValue(key as CFString, domain) as? NSNumber)?.boolValue ?? true
     }
 
+    static let dragWarning = "Three-finger drag is on, so three-finger swipes move windows. Turn it off in Accessibility › Pointer Control › Trackpad Options."
+    static let fullScreenSwipeWarning = "macOS uses three-finger swipe left/right to switch between full-screen apps. Set it to four fingers or off."
+
+    /// The macOS warnings for one gesture only: three-finger drag, and the
+    /// three-finger swipes between full-screen apps. Same wording as issues(store:).
+    func macOSIssues(for gesture: Gesture) -> [String] {
+        Self.macOSLines(for: gesture, threeFingerDrag: threeFingerDrag, threeHoriz: threeHoriz)
+    }
+
+    /// Which of the macOS warnings apply to one gesture, given the two settings that are on.
+    static func macOSLines(for gesture: Gesture, threeFingerDrag: Bool, threeHoriz: Bool) -> [String] {
+        var lines: [String] = []
+        if threeFingerDrag && [Gesture.threeSwipeUp, .threeSwipeDown, .threeSwipeLeft, .threeSwipeRight].contains(gesture) {
+            lines.append(dragWarning)
+        }
+        if threeHoriz && [Gesture.threeSwipeLeft, .threeSwipeRight].contains(gesture) {
+            lines.append(fullScreenSwipeWarning)
+        }
+        return lines
+    }
+
     /// Plain-language warnings for the gestures you've changed.
     func issues(store: SettingsStore) -> [String] {
         func used(_ gestures: [Gesture]) -> Bool { gestures.contains { store.isUsed($0) } }
         var lines: [String] = []
         if threeFingerDrag && used([.threeSwipeUp, .threeSwipeDown, .threeSwipeLeft, .threeSwipeRight]) {
-            lines.append("Three-finger drag is on, so three-finger swipes move windows. Turn it off in Accessibility › Pointer Control › Trackpad Options.")
+            lines.append(Self.dragWarning)
         }
         if threeVert && used([.threeSwipeUp, .threeSwipeDown]) {
             lines.append("macOS uses three-finger swipe up/down for Mission Control and App Exposé. Set those to four fingers or off.")
         }
         if threeHoriz && used([.threeSwipeLeft, .threeSwipeRight]) {
-            lines.append("macOS uses three-finger swipe left/right to switch between full-screen apps. Set it to four fingers or off.")
+            lines.append(Self.fullScreenSwipeWarning)
         }
         if fourVert && used([.fourSwipeUp, .fourSwipeDown]) {
             lines.append("macOS uses four-finger swipe up/down for Mission Control and App Exposé.")

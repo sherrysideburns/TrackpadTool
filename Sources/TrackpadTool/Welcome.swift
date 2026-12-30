@@ -32,28 +32,66 @@ enum StartingSetup: String, CaseIterable, Identifiable {
     var settings: Settings { .starting(with: combo) }
 }
 
-/// The choice on the welcome window (a class, because the @State macro
-/// needs full Xcode).
+/// The choice on the welcome window, and which page it shows (a class,
+/// because the @State macro needs full Xcode).
 final class WelcomeModel: ObservableObject {
     @Published var choice: StartingSetup = .chill
+    /// The combo whose practice page is showing; nil on the first page.
+    @Published var practising: ReadyCombo? {
+        didSet {
+            // A practice starts from scratch.
+            swipeWorked = false
+            waitedLong = false
+            onPracticeChanged?()
+        }
+    }
+    /// The practised swipe was seen with Accessibility allowed.
+    @Published var swipeWorked = false
+    /// Waited Practice.patience seconds without a swipe.
+    @Published var waitedLong = false
+    /// Set by the app: practice mode follows whether the practice page is in front.
+    var onPracticeChanged: (() -> Void)?
 }
 
 /// Shown once, the first time TrackpadTool opens: what it does, the
-/// Accessibility permission, and how to start.
+/// Accessibility permission, and how to start. Then a page to try one gesture.
 struct WelcomeView: View {
     @ObservedObject var status: StatusWatcher
-    @StateObject private var model = WelcomeModel()
+    @ObservedObject var model: WelcomeModel
+    /// The macOS gestures that clash with the practised one.
+    @StateObject private var conflicts = ConflictChecker()
     /// Only on first launch: shown again later, it must not replace your setup.
     let choosesSetup: Bool
+    /// "Get started" with a combo: keep it now, before the practice page.
+    let onChoose: (StartingSetup) -> Void
     let onDone: (StartingSetup?) -> Void
 
-    init(status: StatusWatcher, choosesSetup: Bool, onDone: @escaping (StartingSetup?) -> Void) {
+    init(status: StatusWatcher, choosesSetup: Bool, model: WelcomeModel = WelcomeModel(),
+         onChoose: @escaping (StartingSetup) -> Void = { _ in },
+         onDone: @escaping (StartingSetup?) -> Void) {
         self.status = status
         self.choosesSetup = choosesSetup
+        self.model = model
+        self.onChoose = onChoose
         self.onDone = onDone
     }
 
     var body: some View {
+        Group {
+            if let combo = model.practising {
+                practicePage(combo)
+                    .task {
+                        // Ends with the page: the task is cancelled when the page goes away.
+                        try? await Task.sleep(nanoseconds: UInt64(Practice.patience * 1_000_000_000))
+                        if !Task.isCancelled { model.waitedLong = true }
+                    }
+            } else {
+                startPage
+            }
+        }
+    }
+
+    private var startPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage)
@@ -106,14 +144,52 @@ struct WelcomeView: View {
             }
 
             HStack {
+                if let combo = comboToTry {
+                    Button("Try a gesture") { model.practising = combo }
+                }
                 Spacer()
-                Button(choosesSetup ? "Get started" : "Done") { onDone(choosesSetup ? model.choice : nil) }
+                Button(choosesSetup ? "Get started" : "Done") { primaryPressed() }
                     .keyboardShortcut(.defaultAction)
                     .controlSize(.large)
             }
         }
         .padding(20)
         .frame(width: 560)
+    }
+
+    /// The page for the chosen combo: the picture, the result or what to check, Skip or Done.
+    private func practicePage(_ combo: ReadyCombo) -> some View {
+        PracticeView(
+            combo: combo,
+            help: Practice.help(accessibilityTrusted: status.accessibilityTrusted,
+                                trackpad: status.trackpad,
+                                secondsWaiting: model.waitedLong ? Practice.patience : 0),
+            worked: model.swipeWorked,
+            clashes: conflicts.macOSIssues(for: Practice.gesture),
+            onFixAccessibility: {
+                AX.requestTrust()
+                ConflictChecker.openAccessibilitySettings()
+            },
+            onOpenTrackpad: { ConflictChecker.openTrackpadSettings() },
+            onDone: { onDone(nil) })
+            .onAppear { conflicts.refresh() }
+    }
+
+    /// "Get started": a combo is kept at once and the practice page follows; no combo closes as before.
+    private func primaryPressed() {
+        guard choosesSetup else { onDone(nil); return }
+        guard let combo = model.choice.combo else { onDone(model.choice); return }
+        onChoose(model.choice)
+        model.practising = combo
+    }
+
+    /// Reopened, with a setup that is exactly Chill, Work or Music and not paused: the combo to try.
+    private var comboToTry: ReadyCombo? {
+        guard !choosesSetup else { return nil }
+        let store = SettingsStore.shared
+        return MoveCatalog.combos.first { combo in
+            store.comboMatches(combo) && Practice.isOffered(combo: combo, enabled: store.settings.enabled)
+        }
     }
 
     private func step<Content: View>(_ number: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -163,5 +239,93 @@ struct WelcomeView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The practice page: one three-finger swipe left, the moving picture, the
+/// success sign or what to check, and Skip, which becomes Done after success.
+struct PracticeView: View {
+    let combo: ReadyCombo
+    let help: Practice.Help
+    let worked: Bool
+    /// macOS's own warnings for the practised swipe.
+    let clashes: [String]
+    let onFixAccessibility: () -> Void
+    let onOpenTrackpad: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Try it").font(.title2.weight(.semibold))
+                Text("Swipe three fingers to the left on your trackpad.")
+                    .foregroundStyle(.secondary)
+            }
+
+            PracticeSwipeArt()
+                .frame(width: 320, height: 198)
+                .frame(maxWidth: .infinity)
+
+            if worked {
+                successSign
+            } else {
+                helpNote
+            }
+
+            ForEach(clashes, id: \.self) { line in
+                Text(line)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Spacer()
+                Button(worked ? "Done" : "Skip") { onDone() }
+                    .keyboardShortcut(.defaultAction)
+                    .controlSize(.large)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+    }
+
+    private var successSign: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(.green)
+            Text("It works").font(.title3.weight(.semibold))
+            Text(Practice.resultLine(for: combo)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var helpNote: some View {
+        switch help {
+        case .nothingYet:
+            EmptyView()
+        case .accessibilityOff:
+            note("Allow Accessibility for TrackpadTool first. Without it, gestures can't do anything.",
+                 button: "Open Accessibility settings", action: onFixAccessibility)
+        case .noTrackpad:
+            note("No trackpad found. This needs a Mac trackpad, or one connected to this Mac.",
+                 button: nil, action: {})
+        case .checkMacOS:
+            note("No swipe yet. Check that macOS's own three-finger swipes are off, or set to four fingers, in Trackpad settings.",
+                 button: "Open Trackpad settings", action: onOpenTrackpad)
+        }
+    }
+
+    private func note(_ text: String, button: String?, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(text)
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let button = button {
+                Button(button, action: action)
+            }
+        }
     }
 }

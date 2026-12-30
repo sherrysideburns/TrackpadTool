@@ -5,6 +5,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var welcomeWindow: NSWindow?
+    /// What the welcome window shows, while it is open.
+    private var welcomeModel: WelcomeModel?
     private var tabTestWindow: NSWindow?
     private var tabTestModel: TabTestModel?
     private var reportWindow: NSWindow?
@@ -217,8 +219,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     func showWelcome(firstLaunch: Bool = false) {
         welcomeWindow?.close()
         welcomeWindow = nil
+        let model = WelcomeModel()
+        welcomeModel = model
         do {
-            let view = WelcomeView(status: status, choosesSetup: firstLaunch) { [weak self] setup in
+            let view = WelcomeView(status: status, choosesSetup: firstLaunch, model: model, onChoose: { setup in
+                SettingsStore.shared.settings = setup.settings
+                Log.breadcrumb("First launch: started with \(setup.title)")
+            }) { [weak self] setup in
                 if let setup = setup {
                     SettingsStore.shared.settings = setup.settings
                     Log.breadcrumb("First launch: started with \(setup.title)")
@@ -238,6 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             window.delegate = self
             window.center()
             welcomeWindow = window
+        }
+        // Practice mode follows the practice page while its window is in front.
+        model.onPracticeChanged = { [weak self] in self?.updatePractising() }
+        GestureEngine.shared.onPracticeGesture = { [weak model] gesture in
+            guard let model = model, Practice.isSuccess(gesture, accessibilityTrusted: AX.isTrusted) else { return }
+            model.swipeWorked = true
         }
         status.watch("welcome", true)
         NSApp.activate(ignoringOtherApps: true)
@@ -469,6 +482,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             }
             if window === welcomeWindow {
                 status.watch("welcome", false)
+                // The practice page never outlives its window: gestures work again.
+                GestureEngine.shared.setPractising(false)
+                GestureEngine.shared.onPracticeGesture = nil
+                welcomeModel = nil
                 // Not when it only closes to be opened afresh.
                 DispatchQueue.main.async {
                     if self.welcomeWindow?.isVisible != true { self.startUpdateChecks() }
@@ -490,6 +507,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             }
         }
         DispatchQueue.main.async { self.applyDockPolicy() }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if (notification.object as? NSWindow) === welcomeWindow { updatePractising() }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if (notification.object as? NSWindow) === welcomeWindow { updatePractising() }
+    }
+
+    /// Practice mode is on only while the practice page is showing in the front window.
+    private func updatePractising() {
+        let on = welcomeWindow?.isKeyWindow == true && welcomeModel?.practising != nil
+        GestureEngine.shared.setPractising(on)
     }
 
     func popoverDidClose(_ notification: Notification) {

@@ -1,6 +1,33 @@
 import AppKit
 import SwiftUI
 
+// MARK: - Practice picture
+
+/// The practice picture: three fingers sliding left over and over, about
+/// every two seconds. With Reduce Motion on it is the still picture, arrows
+/// and all. The timeline runs only while the picture is on screen.
+struct PracticeSwipeArt: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Length of one slide in seconds.
+    static let period: TimeInterval = 2
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            GestureArt(fingers: 3, mark: .swipe([.left]), label: "Three fingers swiping left")
+                .gliding(reduceMotion ? nil : Self.position(at: context.date))
+        }
+    }
+
+    /// Where the slide is at a moment: 0 at the start, up to 1 at the end, then again.
+    static func position(at date: Date) -> Double {
+        let remainder = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+        // The remainder is negative for dates before the reference date: wrap it into 0..<period.
+        let seconds = remainder < 0 ? remainder + period : remainder
+        return seconds / period
+    }
+}
+
 // MARK: - Gesture pictures
 //
 // A small trackpad with the fingers on it and what they do: arrows for a
@@ -27,11 +54,21 @@ struct GestureArt: View, Equatable {
     let label: String
     /// A muted picture in this colour instead of grey (white on glass).
     var mutedColor: Color?
+    /// Practice only: how far the fingers of a left swipe have slid, 0 to 1.
+    /// Nil draws the still picture.
+    var glide: Double?
 
     /// Pure white when muted: for pictures on glass, where grey is too faint.
     func whiteWhenMuted() -> GestureArt {
         var copy = self
         copy.mutedColor = .white
+        return copy
+    }
+
+    /// The same picture with the fingers at a point of their slide.
+    func gliding(_ position: Double?) -> GestureArt {
+        var copy = self
+        copy.glide = position
         return copy
     }
 
@@ -111,7 +148,13 @@ struct GestureArt: View, Equatable {
         switch mark {
         case .swipe(let dirs):
             let t = Self.tips(fingers)
-            Self.drawTips(&ctx, t, accent)
+            if let g = glide, dirs == [.left] {
+                // The practice picture: the fingers slide left and fade; the arrows stay.
+                let moved = Tips(centers: t.centers.map { CGPoint(x: $0.x - 60 * g, y: $0.y) }, w: t.w, h: t.h)
+                Self.drawTips(&ctx, moved, accent.opacity(1 - 0.7 * g))
+            } else {
+                Self.drawTips(&ctx, t, accent)
+            }
             let single = dirs.count == 1
             for d in dirs {
                 let p = Self.chevronPoint(d, t)
