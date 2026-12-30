@@ -80,7 +80,10 @@ struct WelcomeView: View {
         Group {
             if let combo = model.practising {
                 practicePage(combo)
-                    .task {
+                    .task(id: status.accessibilityTrusted) {
+                        // The wait starts only once Accessibility is allowed, and starts again if it is switched off and on.
+                        model.waitedLong = false
+                        guard status.accessibilityTrusted else { return }
                         // Ends with the page: the task is cancelled when the page goes away.
                         try? await Task.sleep(nanoseconds: UInt64(Practice.patience * 1_000_000_000))
                         if !Task.isCancelled { model.waitedLong = true }
