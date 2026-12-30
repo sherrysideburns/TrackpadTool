@@ -117,8 +117,7 @@ enum MoveRow: String, CaseIterable, Identifiable {
     }
 }
 
-/// A tile: a ready-made set of actions for one row. Names are placeholders
-/// until 1.0.
+/// A tile: a ready-made set of actions for one row.
 struct Move: Identifiable {
     let id: String
     let row: MoveRow
@@ -171,14 +170,15 @@ enum MoveCatalog {
 
     static func move(_ id: String) -> Move? { byID[id] }
 
-    /// Placeholder combos; real names come before 1.0.
+    /// The ready combos. The ids are saved in setups and combo files, so
+    /// they stay even when the names change.
     static let combos: [ReadyCombo] = [
-        ReadyCombo(id: "chill", name: "Chill", moves: [
+        ReadyCombo(id: "chill", name: "Everyday", moves: [
             .threeSwipes: "threeSwipes.windows", .threeClick: "threeClick.middle", .corners: "corners.media"]),
-        ReadyCombo(id: "work", name: "Work", moves: [
+        ReadyCombo(id: "work", name: "Window manager", moves: [
             .threeSwipes: "threeSwipes.minimize", .fourSwipes: "fourSwipes.snapping",
             .threeClick: "threeClick.middle", .fourClick: "fourClick.desktop"]),
-        ReadyCombo(id: "music", name: "Music", moves: [
+        ReadyCombo(id: "music", name: "Music remote", moves: [
             .threeSwipes: "threeSwipes.media", .threeClick: "threeClick.playPause", .corners: "corners.media"]),
     ]
 
@@ -193,7 +193,7 @@ enum MoveCatalog {
                  actions: [g[0]: up, g[1]: down, g[2]: left, g[3]: right])
         }
         return [
-            m("windows", "Windows", "hide, restore, switch", "macwindow.on.rectangle", .windows,
+            m("windows", "Hide & switch", "apps away and back", "macwindow.on.rectangle", .windows,
               "Clear your screen in one move and get everything back.",
               up: .restoreHiddenApps, down: .hideAllApps, left: .windowSwitcher, right: .windowSwitcher),
             m("minimize", "Minimize", "one window at a time", "minus.rectangle", .windows,
@@ -202,13 +202,13 @@ enum MoveCatalog {
             m("snapping", "Snapping", "halves, maximize", "rectangle.split.2x1", .snapping,
               "Put two windows side by side without dragging.",
               up: .toggleMaximizeWindow, down: .minimizeWindow, left: .snapLeft, right: .snapRight),
-            m("media", "Media", "volume, tracks", "music.note", .media,
+            m("media", "Volume & tracks", "for your music", "music.note", .media,
               "Control your music without leaving what you're doing.",
               up: .volumeSlider, down: .volumeSlider, left: .previousTrack, right: .nextTrack),
             m("tabs", "Tabs", "browse your tabs", "square.on.square", .tabs,
               "Flip through your tabs and open or close them.",
               up: .newTab, down: .closeTab, left: .previousTab, right: .nextTab),
-            m("overview", "Overview", "everything at a glance", "rectangle.3.group", .spaces,
+            m("overview", "Desktops", "everything at a glance", "rectangle.3.group", .spaces,
               "See all your windows and desktops in one go.",
               up: .missionControl, down: .showDesktop, left: .previousSpace, right: .nextSpace),
         ]
@@ -304,13 +304,13 @@ enum MoveCatalog {
                            .cornerBottomLeft: bottomLeft, .cornerBottomRight: bottomRight])
         }
         return [
-            m("media", "Media", "play, next, volume", "music.note", .media,
+            m("media", "Music buttons", "play, next, volume", "music.note", .media,
               "Music buttons in the corners of your trackpad.",
               topLeft: .volumeDown, topRight: .volumeUp, bottomLeft: .playPause, bottomRight: .nextTrack),
             m("snapping", "Snapping", "window to a corner", "rectangle.split.2x2", .snapping,
               "Send the front window to that corner of the screen.",
               topLeft: .snapTopLeft, topRight: .snapTopRight, bottomLeft: .snapBottomLeft, bottomRight: .snapBottomRight),
-            m("overview", "Overview", "desktop, Mission Control", "rectangle.3.group", .spaces,
+            m("overview", "See everything", "desktop, Mission Control", "rectangle.3.group", .spaces,
               "Your overviews one corner away.",
               topLeft: .missionControl, topRight: .showDesktop, bottomLeft: .appExpose, bottomRight: .hideAllApps),
         ]
