@@ -554,6 +554,36 @@ struct GeneralPane: View {
     @ObservedObject private var updates = UpdateChecker.shared
     @StateObject private var login = LoginItemModel()
     @StateObject private var conflicts = ConflictChecker()
+    @ObservedObject private var hotKeys = HotKeyCenter.shared
+
+    private var snapSpotsSection: some View {
+        Section {
+            Toggle(isOn: $store.settings.showSnapSpots) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show snap spots")
+                    Text("Point at a window and hold the key to see where it can go, on every display.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent("Key to hold") {
+                ShortcutRecorderButton(shortcut: Binding(
+                    get: { store.settings.snapSpotsKey },
+                    set: { if let key = $0 { store.settings.snapSpotsKey = key } }
+                ))
+            }
+            if !store.settings.snapSpotsKey.isSafeEverywhere {
+                Label("Add ⌘, ⌥ or ⌃ (or use an F-key): a plain key would stop you typing it", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if hotKeys.snapSpotsTaken {
+                Label("Already used by another app or one of your shortcuts", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Snap spots")
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -584,6 +614,7 @@ struct GeneralPane: View {
                         }
                     }
                 }
+                snapSpotsSection
                 GestureSettingsSections(nav: nav, conflicts: conflicts)
                 PermissionsSections(status: status)
                 Section {

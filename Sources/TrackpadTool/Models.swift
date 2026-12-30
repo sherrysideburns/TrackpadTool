@@ -857,6 +857,9 @@ struct Settings: Codable, Equatable {
     var allModulesSwitchedOn = false
     /// The "Calibrate force press" button shows in the menu under the menu bar icon.
     var showCalibrateInMenu: Bool = true
+    /// Holding the snap spots key shows where a window can go.
+    var showSnapSpots: Bool = true
+    var snapSpotsKey: Shortcut = .snapSpotsDefault
 
     /// Windows-style starting setup.
     static var windowsStyle: Settings {
@@ -940,6 +943,8 @@ struct Settings: Codable, Equatable {
         oldComboFilesMoved = (try? c.decodeIfPresent(Bool.self, forKey: .oldComboFilesMoved)) ?? false
         allModulesSwitchedOn = (try? c.decodeIfPresent(Bool.self, forKey: .allModulesSwitchedOn)) ?? false
         showCalibrateInMenu = (try? c.decodeIfPresent(Bool.self, forKey: .showCalibrateInMenu)) ?? true
+        showSnapSpots = (try? c.decodeIfPresent(Bool.self, forKey: .showSnapSpots)) ?? true
+        snapSpotsKey = (try? c.decodeIfPresent(Shortcut.self, forKey: .snapSpotsKey)) ?? .snapSpotsDefault
     }
 }
 
@@ -1120,6 +1125,9 @@ extension Shortcut {
         Shortcut(keyCode: keyCode, modifiers: flags.rawValue,
                  display: Shortcut.label(keyCode: keyCode, modifiers: flags.rawValue))
     }
+
+    /// ⌃⌥Space: shows the snap spots while held.
+    static let snapSpotsDefault = make(49, [.maskControl, .maskAlternate])
 
     /// Rectangle's standard window shortcuts.
     static let rectangleDefaults: [(Shortcut, ActionKind)] = {

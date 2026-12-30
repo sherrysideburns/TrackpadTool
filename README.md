@@ -10,6 +10,7 @@ By SherrySideBurns. Every change is listed in [CHANGELOG.md](CHANGELOG.md).
 - **Gestures:** three- and four-finger swipes and clicks, TipTap (rest one finger, tap another beside it), swipes in from the edge, clicks in a trackpad corner, and force press, also per corner (Advanced mode).
 - **Actions:** hide and restore all apps, a ⌘Tab-style app switcher, minimize (the front window or the one under the pointer) and bring back, window snapping (halves, quarters, thirds, maximize, next display), tabs, editing (copy, paste, undo, find…), media keys, a volume slider that follows your fingers, screenshots, Mission Control, App Exposé, Show Desktop, Spaces, Spotlight, middle click, a keyboard shortcut of your choice or opening an app.
 - **Actions page** (Advanced mode): every action with what it does and where you use it; attach one to a gesture from there.
+- **Snap spots:** point at a window and hold ⌃⌥Space (or a key you choose in General) to see on every display where it can go: two halves, or three thirds on a very wide display. It only shows the places; the window stays where it is.
 - **Per app:** give a gesture a different action in one app (Advanced mode).
 - **Warns about clashes:** when Rectangle or BetterTouchTool is running and could react to the same input, Combos and General say so and what to switch off.
 - **Keyboard shortcuts:** run any action from anywhere, including Rectangle's window shortcuts with one click (Advanced mode).
@@ -57,7 +58,8 @@ The app is built at `build/TrackpadTool.app`. Optional: double-click `setup-sign
 - `Volume.swift`: the volume slider (CoreAudio) and its volume bubble
 - `WindowFailures.swift`: sends the window requests to other apps and notes the ones that fail
 - `WindowSnapper.swift`, `WindowSwitcher.swift`: window snapping and the app switcher
-- `HotKeys.swift`, `ShortcutsPane.swift`: global keyboard shortcuts
+- `HotKeys.swift`, `ShortcutsPane.swift`: global keyboard shortcuts and the snap spots key
+- `SnapSpots.swift`: the snap spots: which spots a display gets, when they show, and the see-through overlay
 - `Moves.swift`, `CombosPane.swift`: the Combos page (rows, tiles, ready combos)
 - `Profiles.swift`, `Combos.swift`: the .tpt file format
 - `UserTiles.swift`, `ComboCreator.swift`: Combo creator, tiles of your own
