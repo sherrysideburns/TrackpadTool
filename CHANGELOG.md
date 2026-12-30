@@ -12,6 +12,7 @@ From 0.1.0, the first public release, versions follow [semantic versioning](http
 - **Notes when a window doesn't move:** when snapping, maximizing, minimizing or bringing back a window fails, or the other app doesn't answer, the log and the problem report now say which action failed, with what error and on what kind of app, without naming the app or window. An app that doesn't answer is left alone for the rest of that action.
 - **Problem reports leave out email addresses and folders:** email addresses and folder or file paths, also ones you type yourself, are now replaced before anything is shown or sent, next to your name and your Mac's name. Words right after a path can be hidden with it; "See exactly what's sent" shows the result.
 - **Tells you about a new version:** once a day TrackpadTool asks GitHub for the newest release. When there is one, a small window shows what's new, with a "Download…" button that opens its page in your browser, plus "Later" and "Skip this version". In General you can switch the daily check off, or ask right away with "Check now". Nothing about you or your Mac is added to the request; GitHub sees your internet address, as with any website.
+- **Warns about Rectangle and BetterTouchTool:** when one of them is running and could react to the same gestures or keyboard shortcuts, so two things happen at once, Combos and General say which app it is and what to switch off.
 
 ## 0.3.0 — 2026-12-11
 
