@@ -8,6 +8,8 @@ From 0.1.0, the first public release, versions follow [semantic versioning](http
 - **Start with a combo:** on first start the welcome window lets you pick Chill, Work or Music, each with pictures of its gestures, or start without a combo. Get started opens the Combos page with your choice switched on. Nothing is switched on before you click it. This replaces the Windows-style setup, so TipTap tab switching is no longer on from the start. If you already use TrackpadTool, your setup stays as it is.
 - **Snap spots:** point at a window and hold ⌃⌥Space to see where it can go: a glowing left and right half on every display, or three thirds on a display at least twice as wide as it is high. The window you picked gets a thin outline; let go and everything disappears. Nothing is moved yet. It is on to start with, works without Advanced mode, and you can switch it off or choose another key in General › Snap spots.
 - **Hidden tab test:** hold Option and click the menu bar icon to see which windows and tabs of Chrome and Safari TrackpadTool can read, and how long it takes. It is a test for a possible window picker; the names are shown on screen only and forgotten when the window closes.
+- **Clearer combo names:** the ready combos are now Everyday, Window manager and Music remote instead of Chill, Work and Music. Your setups and combo files keep working as before.
+- **Clearer tile names:** on the swipe rows Windows is now Hide & switch, Media is now Volume & tracks and Overview is now Desktops. In the corner clicks Media is now Music buttons and Overview is now See everything. Every tile does what it did before.
 
 ## 0.4.0 — 2026-12-28
 
