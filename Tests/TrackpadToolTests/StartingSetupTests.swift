@@ -22,7 +22,7 @@ import Testing
     }
 
     @Test func offersTheThreeCombosAndNone() {
-        #expect(StartingSetup.allCases.map(\.title) == ["Chill", "Work", "Music", "Start without a combo"])
+        #expect(StartingSetup.allCases.map(\.title) == ["Everyday", "Window manager", "Music remote", "Start without a combo"])
         #expect(StartingSetup.allCases.compactMap { $0.combo?.id } == MoveCatalog.combos.map(\.id))
         #expect(StartingSetup.noCombo.rows.isEmpty)
         #expect(WelcomeModel().choice == .chill)
@@ -124,6 +124,69 @@ import Testing
         var changed = StartingSetup.chill.settings
         changed.bindings[Gesture.threeClick.key] = ActionConfig(kind: .mute)
         #expect(!MoveCatalog.combos.contains { changed.matches($0, find: MoveCatalog.move) })
+    }
+
+    @Test func theReadyCombosHaveTheirNewNames() {
+        #expect(MoveCatalog.combos.map(\.name) == ["Everyday", "Window manager", "Music remote"])
+        #expect(!MoveCatalog.combos.contains { ["Chill", "Work", "Music"].contains($0.name) })
+    }
+
+    @Test func theRenamedTilesShowTheirNewNamesAndLines() {
+        let renamed: [(id: String, name: String, summary: String)] = [
+            ("threeSwipes.windows", "Hide & switch", "apps away and back"),
+            ("fourSwipes.windows", "Hide & switch", "apps away and back"),
+            ("threeSwipes.media", "Volume & tracks", "for your music"),
+            ("fourSwipes.media", "Volume & tracks", "for your music"),
+            ("threeSwipes.overview", "Desktops", "everything at a glance"),
+            ("fourSwipes.overview", "Desktops", "everything at a glance"),
+            ("corners.media", "Music buttons", "play, next, volume"),
+            ("corners.overview", "See everything", "desktop, Mission Control"),
+        ]
+        for tile in renamed {
+            let move = MoveCatalog.move(tile.id)
+            #expect(move?.name == tile.name, "\(tile.id)")
+            #expect(move?.summary == tile.summary, "\(tile.id)")
+        }
+    }
+
+    @Test func theOtherTileNamesAreUnchanged() {
+        #expect(MoveCatalog.move("threeSwipes.minimize")?.name == "Minimize")
+        #expect(MoveCatalog.move("threeSwipes.snapping")?.name == "Snapping")
+        #expect(MoveCatalog.move("threeSwipes.tabs")?.name == "Tabs")
+        #expect(MoveCatalog.move("threeClick.middle")?.name == "Middle click")
+        #expect(MoveCatalog.move("threeClick.playPause")?.name == "Play or pause")
+        #expect(MoveCatalog.move("threeClick.hideAll")?.name == "Hide all apps")
+        #expect(MoveCatalog.move("threeClick.mute")?.name == "Mute")
+        #expect(MoveCatalog.move("threeClick.desktop")?.name == "Show desktop")
+        #expect(MoveCatalog.move("threeClick.missionControl")?.name == "Mission Control")
+        #expect(MoveCatalog.move("tipTap.copyPaste")?.name == "Copy and paste")
+        #expect(MoveCatalog.move("tipTap.tracks")?.name == "Tracks")
+        #expect(MoveCatalog.move("edgeSwipes.spaces")?.name == "Spaces")
+        #expect(MoveCatalog.move("edgeSwipes.clear")?.name == "Clear desk")
+        #expect(MoveCatalog.move("forcePress.screenshot")?.name == "Screenshot")
+    }
+
+    @Test func theHiddenIDsOfCombosAndTilesAreUnchanged() {
+        // Saved setups and combo files point to these ids, so they must not change.
+        #expect(MoveCatalog.combos.map(\.id) == ["chill", "work", "music"])
+        #expect(MoveCatalog.combos[0].moves[.threeSwipes] == "threeSwipes.windows")
+        #expect(MoveCatalog.combos[0].moves[.corners] == "corners.media")
+        #expect(MoveCatalog.combos[1].moves[.fourSwipes] == "fourSwipes.snapping")
+        #expect(MoveCatalog.combos[2].moves[.threeSwipes] == "threeSwipes.media")
+        #expect(MoveCatalog.all.map(\.id) == [
+            "threeSwipes.windows", "threeSwipes.minimize", "threeSwipes.snapping",
+            "threeSwipes.media", "threeSwipes.tabs", "threeSwipes.overview",
+            "fourSwipes.windows", "fourSwipes.minimize", "fourSwipes.snapping",
+            "fourSwipes.media", "fourSwipes.tabs", "fourSwipes.overview",
+            "threeClick.middle", "threeClick.playPause", "threeClick.hideAll",
+            "threeClick.mute", "threeClick.desktop", "threeClick.missionControl",
+            "fourClick.middle", "fourClick.playPause", "fourClick.hideAll",
+            "fourClick.mute", "fourClick.desktop", "fourClick.missionControl",
+            "corners.media", "corners.snapping", "corners.overview",
+            "tipTap.tabs", "tipTap.copyPaste", "tipTap.tracks",
+            "edgeSwipes.spaces", "edgeSwipes.snapping", "edgeSwipes.clear",
+            "forcePress.middle", "forcePress.playPause", "forcePress.screenshot",
+        ])
     }
 
     /// A 13-inch MacBook at its smallest usual size is 800 points high, less
