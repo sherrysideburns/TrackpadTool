@@ -36,8 +36,9 @@ enum StartingSetup: String, CaseIterable, Identifiable {
 /// because the @State macro needs full Xcode).
 final class WelcomeModel: ObservableObject {
     @Published var choice: StartingSetup = .chill
-    /// The combo whose practice page is showing; nil on the first page.
-    @Published var practising: ReadyCombo? {
+    /// Set while the practice page is showing, to the line on what the swipe
+    /// does; nil on the first page.
+    @Published var practising: String? {
         didSet {
             // A practice starts from scratch.
             swipeWorked = false
@@ -78,8 +79,8 @@ struct WelcomeView: View {
 
     var body: some View {
         Group {
-            if let combo = model.practising {
-                practicePage(combo)
+            if let resultLine = model.practising {
+                practicePage(resultLine)
                     .task(id: status.accessibilityTrusted) {
                         // The wait starts only once Accessibility is allowed, and starts again if it is switched off and on.
                         model.waitedLong = false
@@ -147,11 +148,14 @@ struct WelcomeView: View {
             }
 
             HStack {
-                if let combo = comboToTry {
-                    Button("Try a gesture") { model.practising = combo }
-                }
                 Spacer()
-                Button(choosesSetup ? "Get started" : "Done") { primaryPressed() }
+                // Shown again, the main button leads to the practice page, as
+                // "Get started" does on first launch.
+                if !choosesSetup {
+                    Button("Done") { onDone(nil) }
+                        .controlSize(.large)
+                }
+                Button(choosesSetup ? "Get started" : "Try a gesture") { primaryPressed() }
                     .keyboardShortcut(.defaultAction)
                     .controlSize(.large)
             }
@@ -161,9 +165,9 @@ struct WelcomeView: View {
     }
 
     /// The page for the chosen combo: the picture, the result or what to check, Skip or Done.
-    private func practicePage(_ combo: ReadyCombo) -> some View {
+    private func practicePage(_ resultLine: String) -> some View {
         PracticeView(
-            combo: combo,
+            resultLine: resultLine,
             help: Practice.help(accessibilityTrusted: status.accessibilityTrusted,
                                 trackpad: status.trackpad,
                                 secondsWaiting: model.waitedLong ? Practice.patience : 0),
@@ -179,19 +183,17 @@ struct WelcomeView: View {
     }
 
     /// "Get started": a combo is kept at once and the practice page follows; no combo closes as before.
+    /// Shown again: "Try a gesture" goes to the practice page and changes nothing.
     private func primaryPressed() {
-        guard choosesSetup else { onDone(nil); return }
-        guard let combo = model.choice.combo else { onDone(model.choice); return }
-        onChoose(model.choice)
-        model.practising = combo
-    }
-
-    /// Reopened, with a setup that is exactly Chill, Work or Music and not paused: the combo to try.
-    private var comboToTry: ReadyCombo? {
-        guard !choosesSetup else { return nil }
-        let store = SettingsStore.shared
-        return MoveCatalog.combos.first { combo in
-            store.comboMatches(combo) && Practice.isOffered(combo: combo, enabled: store.settings.enabled)
+        let combo = model.choice.combo
+        guard Practice.isOffered(firstLaunch: choosesSetup, combo: combo) else { onDone(model.choice); return }
+        if choosesSetup, let combo = combo {
+            onChoose(model.choice)
+            model.practising = Practice.resultLine(for: combo)
+        } else {
+            let store = SettingsStore.shared
+            let action = store.effectiveConfig(for: Practice.gesture, app: nil).kind
+            model.practising = Practice.resultLine(action: action, enabled: store.settings.enabled)
         }
     }
 
@@ -248,7 +250,8 @@ struct WelcomeView: View {
 /// The practice page: one three-finger swipe left, the moving picture, the
 /// success sign or what to check, and Skip, which becomes Done after success.
 struct PracticeView: View {
-    let combo: ReadyCombo
+    /// What the swipe does in your setup.
+    let resultLine: String
     let help: Practice.Help
     let worked: Bool
     /// macOS's own warnings for the practised swipe.
@@ -298,7 +301,7 @@ struct PracticeView: View {
                 .font(.system(size: 44))
                 .foregroundStyle(.green)
             Text("It works").font(.title3.weight(.semibold))
-            Text(Practice.resultLine(for: combo)).foregroundStyle(.secondary)
+            Text(resultLine).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

@@ -14,12 +14,19 @@ import Testing
         }
     }
 
-    @Test func isOfferedForAReadyComboWhenNotPaused() {
+    @Test func isOfferedAfterAComboAndAlwaysWhenShownAgain() {
         let chill = MoveCatalog.combos[0]
-        #expect(Practice.isOffered(combo: chill, enabled: true))
-        #expect(!Practice.isOffered(combo: chill, enabled: false))
-        #expect(!Practice.isOffered(combo: nil, enabled: true))
-        #expect(!Practice.isOffered(combo: nil, enabled: false))
+        #expect(Practice.isOffered(firstLaunch: true, combo: chill))
+        #expect(!Practice.isOffered(firstLaunch: true, combo: nil))
+        // "Show welcome screen again": also with a setup of your own.
+        #expect(Practice.isOffered(firstLaunch: false, combo: nil))
+    }
+
+    @Test func saysWhatTheSwipeDoesInYourOwnSetup() {
+        #expect(Practice.resultLine(action: .previousTrack, enabled: true) == "From now on this goes to the previous track.")
+        #expect(Practice.resultLine(action: .macDefault, enabled: true) == "From now on macOS handles this swipe.")
+        #expect(Practice.resultLine(action: .windowSwitcher, enabled: false)
+            == "TrackpadTool is paused. Resume it to use this swipe.")
     }
 
     @Test func aSwipeCountsOnlyWithAccessibilityAndTheRightGesture() {
@@ -62,7 +69,8 @@ import Testing
         for help in [Practice.Help.nothingYet, .accessibilityOff, .noTrackpad, .checkMacOS] {
             for worked in [false, true] {
                 for clashes in [[], longestClashes] {
-                    let view = PracticeView(combo: MoveCatalog.combos[0], help: help, worked: worked,
+                    let view = PracticeView(resultLine: Practice.resultLine(action: .windowSwitcher, enabled: false),
+                                            help: help, worked: worked,
                                             clashes: clashes, onFixAccessibility: {}, onOpenTrackpad: {},
                                             onDone: {})
                     let size = NSHostingView(rootView: view).fittingSize

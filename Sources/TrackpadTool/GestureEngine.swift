@@ -121,6 +121,8 @@ final class GestureEngine {
             endSwitcherSession()
             endSlider()
         }
+        // Paused, or with no gesture set, nothing reads the trackpad yet.
+        reconfigure()
     }
 
     /// Call whenever settings change.
@@ -161,7 +163,8 @@ final class GestureEngine {
         // Two fingers sliding from an edge would scroll the page as well.
         let edgeSlider = enabled && slides.contains { $0.group == .edgeSwipes }
 
-        if needsTouch {
+        // Practice has to see your swipe, whatever the setup.
+        if needsTouch || practising {
             MultitouchReader.shared.start()
         } else {
             endSwitcherSession()

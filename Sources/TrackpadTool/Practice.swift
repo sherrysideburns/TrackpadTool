@@ -21,10 +21,10 @@ enum Practice {
         case checkMacOS
     }
 
-    /// The page is offered only for a ready combo, and not while TrackpadTool
-    /// is paused (`enabled` false).
-    static func isOffered(combo: ReadyCombo?, enabled: Bool) -> Bool {
-        combo != nil && enabled
+    /// On first launch the page follows only a ready combo. "Show welcome
+    /// screen again" always offers it, whatever your setup is.
+    static func isOffered(firstLaunch: Bool, combo: ReadyCombo?) -> Bool {
+        !firstLaunch || combo != nil
     }
 
     /// A swipe counts only with Accessibility allowed: without it TrackpadTool
@@ -46,6 +46,13 @@ enum Practice {
     /// One plain line on what the practised swipe does in the combo.
     static func resultLine(for combo: ReadyCombo) -> String {
         let action = combo.moves[.threeSwipes].flatMap(MoveCatalog.move)?.action(for: gesture) ?? .macDefault
+        return resultLine(action: action, enabled: true)
+    }
+
+    /// The same line for whatever the swipe does now. Paused (`enabled`
+    /// false), it does nothing until you resume.
+    static func resultLine(action: ActionKind, enabled: Bool) -> String {
+        guard enabled else { return "TrackpadTool is paused. Resume it to use this swipe." }
         switch action {
         case .macDefault:
             return "From now on macOS handles this swipe."
